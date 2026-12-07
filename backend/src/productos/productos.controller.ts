@@ -176,11 +176,7 @@ export class ProductosController {
   @Delete(':id')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('admin', 'inventario')
-  async desactivar(
-    @Param('id') id: string,
-    @Req() req: AuthRequest,
-    @Body() body: any,
-  ) {
+  async desactivar(@Param('id') id: string, @Req() req: AuthRequest) {
     const user = req.user as { id: number; rol: string };
     const anterior = await this.productosService.findOne(+id);
     await this.productosService.desactivar(+id);

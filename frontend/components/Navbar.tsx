@@ -95,19 +95,17 @@ export default function Navbar() {
     { href: '/productos', label: 'Productos' },
   ];
 
-  if (esRol(usuario?.rol, 'admin')) {
-    enlaces.push({ href: '/admin', label: 'Panel' });
-    // El POS `/ventas` es exclusivo del rol ventas: el admin usa su panel.
-    enlaces.push({ href: '/admin/ventas', label: 'Ventas' });
-    enlaces.push({ href: '/admin/rendimiento', label: 'Rendimiento' });
-    enlaces.push({ href: '/admin/deudas', label: 'Deudas' });
-  } else if (esRol(usuario?.rol, 'inventario')) {
-    enlaces.push({ href: '/admin/inventario', label: 'Inventario' });
-    enlaces.push({ href: '/admin/deudas', label: 'Deudas' });
-  } else if (esRol(usuario?.rol, 'ventas')) {
-    enlaces.push({ href: '/ventas', label: 'Ventas' });
-    enlaces.push({ href: '/ventas/rendimiento', label: 'Rendimiento' });
-    enlaces.push({ href: '/ventas/deudas', label: 'Deudas' });
+  // Un solo acceso al panel para los roles internos: evita saturar el header.
+  const panelHref = esRol(usuario?.rol, 'admin')
+    ? '/admin'
+    : esRol(usuario?.rol, 'inventario')
+      ? '/admin/inventario'
+      : esRol(usuario?.rol, 'ventas')
+        ? '/ventas'
+        : null;
+
+  if (panelHref) {
+    enlaces.push({ href: panelHref, label: 'Panel' });
   }
 
   const esRutaActiva = (href: string) =>

@@ -3,10 +3,12 @@ import {
   Column,
   PrimaryGeneratedColumn,
   ManyToOne,
+  OneToMany,
   JoinColumn,
   CreateDateColumn,
 } from 'typeorm';
 import { Usuario } from '../usuarios/usuario.entity';
+import { CuotaDeuda } from './cuota.entity';
 
 const decimal = () => ({
   from: (v?: string | null) => (v ? Number(v) : v),
@@ -66,4 +68,8 @@ export class Deuda {
   /** Referencia del pago que saldó (o abonó) esta deuda. */
   @Column({ type: 'varchar', length: 100, nullable: true })
   referencia_transaccion?: string | null;
+
+  /** Plan de pagos de la deuda (fecha de vencimiento + monto por cuota). */
+  @OneToMany(() => CuotaDeuda, (cuota) => cuota.deuda)
+  cuotas?: CuotaDeuda[];
 }

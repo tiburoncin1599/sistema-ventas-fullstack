@@ -7,20 +7,31 @@ export class NotificacionesService {
   constructor(@InjectDataSource() private dataSource: DataSource) {}
 
   async obtenerAlertas() {
-    const [stockBajo, pedidosRecientes, deudasPendientes, ultimosIngresos] =
-      await Promise.all([
-        this.stockBajo(),
-        this.pedidosRecientes(),
-        this.deudasPendientes(),
-        this.ultimosIngresos(),
-      ]);
+    const [
+      stockBajo,
+      pedidosRecientes,
+      deudasPendientes,
+      ultimosIngresos,
+      solicitudesPendientes,
+    ] = await Promise.all([
+      this.stockBajo(),
+      this.pedidosRecientes(),
+      this.deudasPendientes(),
+      this.ultimosIngresos(),
+      this.solicitudesPendientes(),
+    ]);
 
     return {
       stockBajo,
       pedidosRecientes,
       deudasPendientes,
       ultimosIngresos,
-      total: stockBajo.length + pedidosRecientes.length + deudasPendientes.length,
+      solicitudesPendientes,
+      total:
+        stockBajo.length +
+        pedidosRecientes.length +
+        deudasPendientes.length +
+        solicitudesPendientes.length,
     };
   }
 
@@ -94,5 +105,33 @@ export class NotificacionesService {
       ORDER BY im.creado_en DESC
       LIMIT 10
     `);
+  }
+
+  /**
+   * Productos agotados que los clientes pidieron. Si la tabla aún no existe
+   * (migración pendiente) el resto de las alertas sigue funcionando.
+   */
+  async solicitudesPendientes() {
+    try {
+      return await this.dataSource.query(`
+        SELECT
+          sp.id,
+          sp.producto_id,
+          p.nombre AS producto,
+          sp.nombre_contacto,
+          sp.telefono_contacto,
+          sp.email_contacto,
+          sp.cantidad,
+          sp.creado_en,
+          'solicitud_producto' AS tipo
+        FROM solicitudes_producto sp
+        JOIN productos p ON p.id = sp.producto_id
+        WHERE sp.estado = 'pendiente'
+        ORDER BY sp.creado_en DESC
+        LIMIT 10
+      `);
+    } catch {
+      return [];
+    }
   }
 }

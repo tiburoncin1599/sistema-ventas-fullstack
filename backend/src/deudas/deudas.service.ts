@@ -3,15 +3,24 @@ import {
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
+import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import {
   And,
+  DataSource,
   FindOptionsWhere,
   LessThanOrEqual,
   MoreThanOrEqual,
   Repository,
 } from 'typeorm';
 import { Deuda } from './deuda.entity';
+import { Abono } from './abono.entity';
+import { CuotaDeuda } from './cuota.entity';
+import { PagarDeudaDto } from './dto/pagar-deuda.dto';
+import {
+  aplicarPagoACuotas,
+  crearCuotasDeDeuda,
+  type CuotaEntrada,
+} from './cuotas.helper';
 
 /** Extremo inclusive del día para filtros `hasta` enviados como fecha. */
 const finDelDia = (fecha: Date): Date => {
@@ -25,6 +34,9 @@ export class DeudasService {
   constructor(
     @InjectRepository(Deuda)
     private deudasRepo: Repository<Deuda>,
+    @InjectRepository(Abono)
+    private abonosRepo: Repository<Abono>,
+    @InjectDataSource() private dataSource: DataSource,
   ) {}
 
   /** Un único constructor de filtros para listado, resumen y exportaciones. */
@@ -48,6 +60,12 @@ export class DeudasService {
     return where;
   }
 
+  /** Ordena el plan de cuotas por número antes de devolverlo al cliente. */
+  private ordenarCuotas<T extends { cuotas?: CuotaDeuda[] }>(deuda: T): T {
+    deuda.cuotas?.sort((a, b) => a.numero - b.numero);
+    return deuda;
+  }
+
   findAll(
     page = 1,
     limit = 50,
@@ -55,40 +73,55 @@ export class DeudasService {
     desde?: Date,
     hasta?: Date,
   ) {
-    return this.deudasRepo.find({
-      where: this.whereDe(vendedorId, desde, hasta),
-      relations: ['usuario', 'vendedor'],
-      order: { fecha_creacion: 'DESC' },
-      skip: (page - 1) * limit,
-      take: limit,
-    });
+    return this.deudasRepo
+      .find({
+        where: this.whereDe(vendedorId, desde, hasta),
+        relations: ['usuario', 'vendedor', 'cuotas'],
+        order: { fecha_creacion: 'DESC' },
+        skip: (page - 1) * limit,
+        take: limit,
+      })
+      .then((deudas) => deudas.map((deuda) => this.ordenarCuotas(deuda)));
   }
 
   findAllByDateRange(desde?: Date, hasta?: Date, vendedorId?: number) {
-    return this.deudasRepo.find({
-      where: this.whereDe(vendedorId, desde, hasta),
-      relations: ['usuario', 'vendedor'],
-      order: { fecha_creacion: 'DESC' },
-    });
+    return this.deudasRepo
+      .find({
+        where: this.whereDe(vendedorId, desde, hasta),
+        relations: ['usuario', 'vendedor', 'cuotas'],
+        order: { fecha_creacion: 'DESC' },
+      })
+      .then((deudas) => deudas.map((deuda) => this.ordenarCuotas(deuda)));
   }
 
   findByUsuario(usuarioId: number, vendedorId?: number) {
-    return this.deudasRepo.find({
-      where: vendedorId
-        ? { usuario_id: usuarioId, vendedor_id: vendedorId }
-        : { usuario_id: usuarioId },
-      relations: ['usuario'],
-      order: { fecha_creacion: 'DESC' },
-    });
+    return this.deudasRepo
+      .find({
+        where: vendedorId
+          ? { usuario_id: usuarioId, vendedor_id: vendedorId }
+          : { usuario_id: usuarioId },
+        relations: ['usuario', 'cuotas'],
+        order: { fecha_creacion: 'DESC' },
+      })
+      .then((deudas) => deudas.map((deuda) => this.ordenarCuotas(deuda)));
   }
 
   async findOne(id: number) {
     const deuda = await this.deudasRepo.findOne({
       where: { id },
-      relations: ['usuario', 'vendedor'],
+      relations: ['usuario', 'vendedor', 'cuotas'],
     });
     if (!deuda) throw new NotFoundException('Deuda no encontrada');
-    return deuda;
+    return this.ordenarCuotas(deuda);
+  }
+
+  /** Plan de cuotas de una deuda, ordenado cronológicamente. */
+  async cuotasDeDeuda(id: number) {
+    await this.findOne(id);
+    return this.dataSource.getRepository(CuotaDeuda).find({
+      where: { deuda_id: id },
+      order: { numero: 'ASC' },
+    });
   }
 
   async crear(
@@ -96,60 +129,216 @@ export class DeudasService {
     monto: number,
     descripcion?: string,
     vendedorId?: number,
+    cuotas?: CuotaEntrada[],
   ) {
     if (!(monto > 0)) {
       throw new BadRequestException('El monto de la deuda debe ser mayor a 0');
     }
-    const deuda = this.deudasRepo.create({
-      usuario_id: usuarioId,
-      vendedor_id: vendedorId,
-      monto,
-      descripcion: descripcion || '',
-      estado: 'pendiente',
-      monto_pagado: 0,
+
+    const deuda = await this.dataSource.transaction(async (manager) => {
+      const repo = manager.getRepository(Deuda);
+      const creada = await repo.save(
+        repo.create({
+          usuario_id: usuarioId,
+          vendedor_id: vendedorId,
+          monto,
+          descripcion: descripcion || '',
+          estado: 'pendiente',
+          monto_pagado: 0,
+        }),
+      );
+
+      if (cuotas?.length) {
+        await crearCuotasDeDeuda(manager, creada.id, Number(monto), cuotas);
+      }
+
+      return creada;
     });
-    return this.deudasRepo.save(deuda);
+
+    return this.findOne(deuda.id);
   }
 
-  async pagar(id: number, montoPago: number) {
+  async pagar(id: number, pago: PagarDeudaDto, registradoPorId?: number) {
+    const montoPago = Number(pago.monto);
     if (!(montoPago > 0)) {
       throw new BadRequestException('El monto a pagar debe ser mayor a 0');
     }
 
-    const deuda = await this.findOne(id);
-    if (deuda.estado === 'pagado') {
-      throw new BadRequestException('Esta deuda ya está pagada');
-    }
+    await this.dataSource.transaction(async (manager) => {
+      const repo = manager.getRepository(Deuda);
+      const deuda = await repo
+        .createQueryBuilder('deuda')
+        .setLock('pessimistic_write')
+        .where('deuda.id = :id', { id })
+        .getOne();
 
-    // Incremento atómico: evita que dos pagos simultáneos se pisen
-    const result = await this.deudasRepo
-      .createQueryBuilder()
-      .update(Deuda)
-      .set({
-        monto_pagado: () => `monto_pagado + :monto`,
-        estado: () =>
-          `CASE WHEN monto_pagado + :monto >= monto THEN 'pagado' ELSE 'parcial' END`,
-        fecha_pago: () =>
-          `CASE WHEN monto_pagado + :monto >= monto THEN NOW() ELSE fecha_pago END`,
-      })
-      .where('id = :id AND estado != :pagada AND monto_pagado + :monto <= monto', {
-        id,
-        pagada: 'pagado',
-      })
-      .setParameters({ monto: montoPago })
-      .execute();
-
-    if (result.affected === 0) {
-      const actual = await this.findOne(id);
-      if (actual.estado === 'pagado') {
+      if (!deuda) throw new NotFoundException('Deuda no encontrada');
+      if (deuda.estado === 'pagado') {
         throw new BadRequestException('Esta deuda ya está pagada');
       }
-      throw new BadRequestException(
-        'El monto a pagar excede el saldo pendiente',
-      );
-    }
+
+      const monto = Number(deuda.monto);
+      const pagado = Number(deuda.monto_pagado);
+      const saldo = monto - pagado;
+      if (montoPago > saldo + 0.0001) {
+        throw new BadRequestException(
+          'El monto a pagar excede el saldo pendiente',
+        );
+      }
+
+      deuda.monto_pagado = Math.min(monto, pagado + montoPago);
+      deuda.estado = deuda.monto_pagado >= monto ? 'pagado' : 'parcial';
+      if (deuda.estado === 'pagado') deuda.fecha_pago = new Date();
+      if (pago.referencia?.trim()) {
+        deuda.referencia_transaccion = pago.referencia.trim();
+      }
+      await repo.save(deuda);
+
+      const abono = manager.getRepository(Abono).create({
+        deuda_id: deuda.id,
+        monto: montoPago,
+        metodo_pago: pago.metodo_pago ?? 'EFECTIVO',
+        referencia: pago.referencia?.trim() || null,
+        notas: pago.notas?.trim() || null,
+        registrado_por_id: registradoPorId ?? null,
+      });
+      await manager.getRepository(Abono).save(abono);
+
+      // Reflejar el abono en el plan de cuotas (si la deuda tiene uno).
+      await aplicarPagoACuotas(manager, deuda.id, montoPago);
+
+      // Mantener el pedido alineado con el acumulado real de la deuda.
+      if (deuda.pedido_id != null) {
+        await manager.query(
+          `
+          UPDATE pedidos
+          SET monto_pagado = LEAST(total, COALESCE(monto_pagado, 0) + $2),
+              fecha_pago = CASE
+                WHEN LEAST(total, COALESCE(monto_pagado, 0) + $2) >= total
+                  THEN NOW()
+                ELSE fecha_pago
+              END,
+              referencia_transaccion = COALESCE($3, referencia_transaccion)
+          WHERE id = $1
+          `,
+          [
+            deuda.pedido_id,
+            montoPago,
+            pago.referencia?.trim() || null,
+          ],
+        );
+      }
+    });
 
     return this.findOne(id);
+  }
+
+  async listarAbonos(opciones: {
+    deudaId?: number;
+    vendedorId?: number;
+    desde?: Date;
+    hasta?: Date;
+    page?: number;
+    limit?: number;
+  }) {
+    const page = Math.max(1, Number(opciones.page) || 1);
+    const limit = Math.min(500, Math.max(1, Number(opciones.limit) || 50));
+
+    const qb = this.abonosRepo
+      .createQueryBuilder('abono')
+      .leftJoinAndSelect('abono.deuda', 'deuda')
+      .leftJoinAndSelect('deuda.usuario', 'usuario')
+      .leftJoinAndSelect('abono.registrado_por', 'registrado_por')
+      .orderBy('abono.creado_en', 'DESC')
+      .addOrderBy('abono.id', 'DESC');
+
+    if (opciones.deudaId) {
+      qb.andWhere('abono.deuda_id = :deudaId', {
+        deudaId: opciones.deudaId,
+      });
+    }
+    if (opciones.vendedorId) {
+      qb.andWhere('deuda.vendedor_id = :vendedorId', {
+        vendedorId: opciones.vendedorId,
+      });
+    }
+    if (opciones.desde) {
+      qb.andWhere('abono.creado_en >= :desde', { desde: opciones.desde });
+    }
+    if (opciones.hasta) {
+      qb.andWhere('abono.creado_en <= :hasta', {
+        hasta: finDelDia(opciones.hasta),
+      });
+    }
+
+    const [data, total] = await qb
+      .skip((page - 1) * limit)
+      .take(limit)
+      .getManyAndCount();
+
+    return { data, total, page, limit };
+  }
+
+  async resumenAbonos(opciones: {
+    vendedorId?: number;
+    desde?: Date;
+    hasta?: Date;
+  }) {
+    const condiciones: string[] = [];
+    const params: unknown[] = [];
+    if (opciones.vendedorId) {
+      params.push(opciones.vendedorId);
+      condiciones.push(`d.vendedor_id = $${params.length}`);
+    }
+    if (opciones.desde) {
+      params.push(opciones.desde);
+      condiciones.push(`a.creado_en >= $${params.length}`);
+    }
+    if (opciones.hasta) {
+      params.push(finDelDia(opciones.hasta));
+      condiciones.push(`a.creado_en <= $${params.length}`);
+    }
+    const filtro = condiciones.length
+      ? ` WHERE ${condiciones.join(' AND ')}`
+      : '';
+
+    const [fila] = await this.abonosRepo.query(
+      `
+      SELECT
+        COUNT(*)::int AS cantidad,
+        COALESCE(SUM(a.monto), 0) AS total
+      FROM abonos a
+      JOIN deudas d ON d.id = a.deuda_id
+      ${filtro}
+      `,
+      params,
+    );
+
+    const porMetodo: Array<{
+      metodo_pago: string;
+      cantidad: number | string;
+      total: number | string;
+    }> = await this.abonosRepo.query(
+      `
+      SELECT a.metodo_pago, COUNT(*)::int AS cantidad, COALESCE(SUM(a.monto), 0) AS total
+      FROM abonos a
+      JOIN deudas d ON d.id = a.deuda_id
+      ${filtro}
+      GROUP BY a.metodo_pago
+      ORDER BY total DESC
+      `,
+      params,
+    );
+
+    return {
+      cantidad: Number(fila?.cantidad ?? 0),
+      total: Number(fila?.total ?? 0),
+      por_metodo: porMetodo.map((item) => ({
+        metodo_pago: item.metodo_pago,
+        cantidad: Number(item.cantidad),
+        total: Number(item.total),
+      })),
+    };
   }
 
   async eliminar(id: number) {

@@ -1,4 +1,4 @@
-import { IsString, IsNumber, IsInt, IsOptional, MaxLength, Min, IsBoolean } from 'class-validator';
+import { IsString, IsNumber, IsInt, IsOptional, Length, MaxLength, Min, IsBoolean } from 'class-validator';
 
 export class ActualizarProductoDto {
   @IsOptional()
@@ -8,10 +8,12 @@ export class ActualizarProductoDto {
 
   @IsOptional()
   @IsString()
+  @Length(1, 150, { message: 'El nombre no puede superar los 150 caracteres' })
   nombre?: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(1000, { message: 'La descripción no puede superar los 1000 caracteres' })
   descripcion?: string;
 
   @IsOptional()
@@ -31,10 +33,12 @@ export class ActualizarProductoDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(50, { message: 'El tamaño no puede superar los 50 caracteres' })
   tamano?: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(500, { message: 'La URL de imagen no puede superar los 500 caracteres' })
   imagen_url?: string;
 
   /** Id de categoría; `null` desasocia la categoría actual. */

@@ -5,6 +5,7 @@ import { PedidosModule } from '../pedidos/pedidos.module';
 import { ProductosModule } from '../productos/productos.module';
 import { UsuariosModule } from '../usuarios/usuarios.module';
 import { AsistenteController } from './asistente.controller';
+import { AsistenteInternoService } from './asistente-interno.service';
 import { AsistenteService } from './asistente.service';
 import { JwtOpcionalGuard } from './jwt-opcional.guard';
 
@@ -17,6 +18,6 @@ import { JwtOpcionalGuard } from './jwt-opcional.guard';
     PedidosModule,
   ],
   controllers: [AsistenteController],
-  providers: [AsistenteService, JwtOpcionalGuard],
+  providers: [AsistenteService, AsistenteInternoService, JwtOpcionalGuard],
 })
 export class AsistenteModule {}

@@ -16,11 +16,15 @@ const rolesAdminBase = ['admin', 'inventario', 'ventas'];
 const rutasAdmin: { ruta: string; roles: string[] }[] = [
   { ruta: '/admin/productos', roles: rolesOperacion },
   { ruta: '/admin/inventario', roles: rolesOperacion },
+  { ruta: '/admin/reabastecimiento', roles: rolesOperacion },
+  { ruta: '/admin/promociones', roles: ['admin'] },
   { ruta: '/admin/kardex', roles: rolesOperacion },
   { ruta: '/admin/notificaciones', roles: rolesAdminBase },
   { ruta: '/admin/pedidos', roles: rolesOperacion },
   { ruta: '/admin/listado-pedidos', roles: rolesOperacion },
   { ruta: '/admin/ubicaciones', roles: rolesOperacion },
+  { ruta: '/admin/mapa-clientes', roles: ['admin'] },
+  { ruta: '/admin/asignaciones', roles: ['admin'] },
   { ruta: '/admin/ventas', roles: rolesAdminBase },
   { ruta: '/admin/deudas', roles: rolesAdminBase },
   { ruta: '/admin/clientes', roles: ['admin'] },
@@ -28,6 +32,7 @@ const rutasAdmin: { ruta: string; roles: string[] }[] = [
   { ruta: '/admin/personal', roles: ['admin'] },
   { ruta: '/admin/reportes', roles: ['admin'] },
   { ruta: '/admin/rendimiento', roles: ['admin'] },
+  { ruta: '/admin/monitoreo', roles: ['admin'] },
 ];
 
 const rutasExtra: { ruta: string; roles: string[] }[] = [

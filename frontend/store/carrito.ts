@@ -1,5 +1,9 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import {
+  createJSONStorage,
+  persist,
+  type StateStorage,
+} from 'zustand/middleware';
 import { api } from '@/lib/api';
 import { parseCurrency } from '@/lib/utils';
 import {
@@ -51,6 +55,45 @@ interface CarritoStore {
 
 const CHECK_USER = () =>
   typeof window !== 'undefined' && !!localStorage.getItem('token');
+
+/** Nombre lógico del store; la clave real se sufija con el usuario activo. */
+const PERSIST_NAME = 'carrito-storage';
+
+/**
+ * Identidad usada para aislar el carrito. El carrito de cada usuario vive en
+ * su propia clave de localStorage; mientras no haya sesión se usa `anon`, que
+ * nunca recibe productos porque `agregar` exige token.
+ */
+function idCarritoActual(): string {
+  if (typeof window === 'undefined') return 'anon';
+  try {
+    const raw = localStorage.getItem('usuario');
+    if (!raw) return 'anon';
+    const usuario = JSON.parse(raw) as { id?: number | string | null };
+    if (usuario?.id === undefined || usuario?.id === null || usuario?.id === '') {
+      return 'anon';
+    }
+    return `usuario-${usuario.id}`;
+  } catch {
+    return 'anon';
+  }
+}
+
+/** Persistencia con clave dinámica: `carrito-storage:usuario-<id>`. */
+const almacenamientoPorUsuario: StateStorage = {
+  getItem: (name) => {
+    if (typeof window === 'undefined') return null;
+    return localStorage.getItem(`${name}:${idCarritoActual()}`);
+  },
+  setItem: (name, value) => {
+    if (typeof window === 'undefined') return;
+    localStorage.setItem(`${name}:${idCarritoActual()}`, value);
+  },
+  removeItem: (name) => {
+    if (typeof window === 'undefined') return;
+    localStorage.removeItem(`${name}:${idCarritoActual()}`);
+  },
+};
 
 const claveDe = (item: ProductoCarrito): string =>
   claveLinea(item.id, item.tipo_presentacion);
@@ -207,9 +250,59 @@ export const useCarrito = create<CarritoStore>()(
           0,
         ),
     }),
-    { name: 'carrito-storage' },
+    {
+      name: PERSIST_NAME,
+      storage: createJSONStorage(() => almacenamientoPorUsuario),
+    },
   ),
 );
+
+/** Identidad cuyo carrito está cargado en memoria. */
+let identidadActual: string | null = null;
+
+/** Lee el carrito guardado de una identidad concreta, sin tocar el estado. */
+function itemsGuardados(id: string): ItemCarrito[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(`${PERSIST_NAME}:${id}`);
+    if (!raw) return [];
+    const datos = JSON.parse(raw) as { state?: { items?: unknown } };
+    const items = datos?.state?.items;
+    return Array.isArray(items) ? (items as ItemCarrito[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Cambia el carrito en memoria al del usuario activo. Primero lee la clave del
+ * nuevo usuario y sólo después actualiza el estado: vaciar antes borraría el
+ * carrito guardado de esa identidad.
+ */
+function sincronizarCarrito() {
+  const id = idCarritoActual();
+  if (id === identidadActual) return;
+  identidadActual = id;
+  useCarrito.setState({ items: itemsGuardados(id) });
+}
+
+if (typeof window !== 'undefined') {
+  identidadActual = idCarritoActual();
+
+  // `auth-change` cubre login/logout en esta pestaña; `storage` cubre cambios
+  // de sesión hechos desde otra pestaña. Cada instancia del módulo registra su
+  // propio listener, así una copia duplicada del store también queda en sync.
+  window.addEventListener('auth-change', () => sincronizarCarrito());
+  window.addEventListener('storage', (evento) => {
+    if (
+      evento.key === null ||
+      evento.key === 'usuario' ||
+      evento.key === 'token'
+    ) {
+      sincronizarCarrito();
+    }
+  });
+}
 
 /** Factor legible para la UI (1 paq = N unid.). */
 export const factorDeItem = (item: ProductoCarrito): number => {

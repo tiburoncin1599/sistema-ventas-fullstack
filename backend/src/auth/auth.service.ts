@@ -61,6 +61,8 @@ export class AuthService {
     password: string,
     telefono: string,
     ubicacion: string,
+    latitud?: number,
+    longitud?: number,
   ) {
     const correo = email.trim().toLowerCase();
     const existe = await this.usuariosService.findByEmail(correo);
@@ -77,6 +79,8 @@ export class AuthService {
         password_hash: hash,
         telefono: telefono.trim(),
         ubicacion: ubicacion.trim(),
+        latitud,
+        longitud,
       });
     } catch (err) {
       // Protección ante una carrera entre dos registros concurrentes: el

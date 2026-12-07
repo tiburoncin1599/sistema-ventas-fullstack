@@ -1,9 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, CheckCircle2, MessageCircle, Package, ShieldCheck } from 'lucide-react';
+import { ArrowRight, CheckCircle2, MapPin, MessageCircle, Package, ShieldCheck } from 'lucide-react';
 import {
   useCarrito,
   claveLinea,
@@ -17,20 +18,35 @@ import { unidadesDe } from '@/lib/conversion';
 import { useValidacionFormulario } from '@/lib/hooks/use-validacion-formulario';
 import {
   enteroMinimo,
+  longitudMaxima,
+  longitudMinima,
   mensajeGeneral,
+  primero,
   requerido,
   type ErroresFormulario,
 } from '@/lib/validacion';
-import { AvisoErrorFormulario, CampoError } from '@/components/ui/CampoError';
+import { AvisoErrorFormulario, CampoError, claseCampo } from '@/components/ui/CampoError';
+import type { PuntoGps } from '@/components/MapaCliente';
 import {
   PanelPagoSandbox,
   type ResultadoPagoSandbox,
 } from '@/components/tienda/PanelPagoSandbox';
+import PlanCuotas from '@/components/cuotas/PlanCuotas';
+import { usePlanCuotas } from '@/lib/hooks/use-plan-cuotas';
+
+const MapaEntrega = dynamic(() => import('@/components/MapaCliente'), {
+  ssr: false,
+  loading: () => (
+    <p className="text-sm font-medium text-prolimal-ink-400 dark:text-prolimal-ink-300">
+      Cargando mapa...
+    </p>
+  ),
+});
 
 const WHATSAPP_NUMERO = process.env.NEXT_PUBLIC_WHATSAPP || '59170000000';
 
-type MetodoPagoCheckout = 'CONTADO' | 'CREDITO' | 'SANDBOX';
-type EtapaCheckout = 'formulario' | 'sandbox' | 'exito';
+type MetodoPagoCheckout = 'CONTADO' | 'CREDITO' | 'PAGO';
+type EtapaCheckout = 'formulario' | 'pago' | 'exito';
 
 const METODOS_PAGO: Array<{
   valor: MetodoPagoCheckout;
@@ -45,17 +61,17 @@ const METODOS_PAGO: Array<{
   {
     valor: 'CREDITO',
     titulo: 'Crédito',
-    descripcion: 'El equipo coordinará el saldo pendiente con vos.',
+    descripcion: 'Elegí las fechas y montos de tus cuotas.',
   },
   {
-    valor: 'SANDBOX',
-    titulo: 'Pago Digital / QR (Sandbox)',
+    valor: 'PAGO',
+    titulo: 'Pago Digital / QR',
     descripcion: 'QR o tarjeta de prueba, sin cobro real.',
   },
 ];
 
-const generarReferenciaSandbox = () =>
-  `TXN-SANDBOX-${Date.now().toString(36).toUpperCase()}${Math.random()
+const generarReferenciaPago = () =>
+  `TXN-PAGO-${Date.now().toString(36).toUpperCase()}${Math.random()
     .toString(36)
     .slice(2, 6)
     .toUpperCase()}`;
@@ -71,11 +87,17 @@ type ItemValidacion = ProductoCarrito & { cantidad: number };
 type FormularioCheckout = {
   items: ItemValidacion[];
   metodoPago: MetodoPagoCheckout;
+  direccion: string;
+  latitud: number | null;
+  longitud: number | null;
 } & Partial<Record<ClaveErrorItem, ItemValidacion>>;
 
 const CAMPOS_CHECKOUT: Array<keyof FormularioCheckout | '_general'> = [
   'items',
   'metodoPago',
+  'direccion',
+  'latitud',
+  'longitud',
   '_general',
 ];
 
@@ -87,6 +109,13 @@ const ALIAS_CHECKOUT: Partial<Record<string, keyof FormularioCheckout | '_genera
   metodoPago: 'metodoPago',
   metodo_pago: 'metodoPago',
   pago: 'metodoPago',
+  direccion: 'direccion',
+  dirección: 'direccion',
+  direccion_entrega: 'direccion',
+  latitud: 'latitud',
+  latitud_entrega: 'latitud',
+  longitud: 'longitud',
+  longitud_entrega: 'longitud',
 };
 
 const claveErrorItem = (item: ItemValidacion): ClaveErrorItem =>
@@ -95,8 +124,11 @@ const claveErrorItem = (item: ItemValidacion): ClaveErrorItem =>
 const formCheckout = (
   actuales: ItemValidacion[],
   metodoPago: MetodoPagoCheckout,
+  direccion: string,
+  latitud: number | null,
+  longitud: number | null,
 ): FormularioCheckout => {
-  const form: FormularioCheckout = { items: actuales, metodoPago };
+  const form: FormularioCheckout = { items: actuales, metodoPago, direccion, latitud, longitud };
   for (const item of actuales) form[claveErrorItem(item)] = item;
   return form;
 };
@@ -107,13 +139,17 @@ export default function CheckoutPage() {
   const [etapa, setEtapa] = useState<EtapaCheckout>('formulario');
   const [pedidoId, setPedidoId] = useState<number | null>(null);
   const [metodoPago, setMetodoPago] = useState<MetodoPagoCheckout>('CONTADO');
-  const [referenciaSandbox, setReferenciaSandbox] = useState('');
+  const [direccion, setDireccion] = useState('');
+  const [gps, setGps] = useState<PuntoGps | null>(null);
+  const [referenciaPago, setReferenciaPago] = useState('');
   const [montoPedido, setMontoPedido] = useState(0);
   const [pagoAprobado, setPagoAprobado] = useState<{
     referencia: string;
     monto: number;
   } | null>(null);
   const router = useRouter();
+  const montoTotal = total();
+  const planCuotas = usePlanCuotas(montoTotal, metodoPago === 'CREDITO');
 
   const validar = useCallback(
     (form: FormularioCheckout): ErroresFormulario<FormularioCheckout> => {
@@ -123,6 +159,18 @@ export default function CheckoutPage() {
         form.metodoPago,
         'Elegí un método de pago para continuar.',
       );
+
+      errores.direccion = primero(
+        requerido(form.direccion, 'Ingresá una dirección de entrega.'),
+        longitudMinima(form.direccion, 3, 'Ingresá una dirección más precisa.'),
+        longitudMaxima(form.direccion, 255, 'La dirección es demasiado larga.'),
+      );
+
+      if (form.latitud === null || form.longitud === null) {
+        const mensaje = 'Marcá la ubicación de entrega en el mapa.';
+        errores.latitud = mensaje;
+        errores.longitud = mensaje;
+      }
 
       if (form.items.length === 0) {
         errores.items =
@@ -186,12 +234,21 @@ export default function CheckoutPage() {
   // El carrito puede cambiar fuera de esta página (store persistido/otra
   // pestaña): cada cambio recalcula los mensajes en vivo.
   useEffect(() => {
-    const form = formCheckout(items, metodoPago);
+    const form = formCheckout(
+      items,
+      metodoPago,
+      direccion,
+      gps?.latitud ?? null,
+      gps?.longitud ?? null,
+    );
     validarCampo('items', form);
     validarCampo('metodoPago', form);
+    validarCampo('direccion', form);
+    validarCampo('latitud', form);
+    validarCampo('longitud', form);
     for (const item of items) validarCampo(claveErrorItem(item), form);
     setErrorGeneral('');
-  }, [items, metodoPago, validarCampo, setErrorGeneral]);
+  }, [items, metodoPago, direccion, gps, validarCampo, setErrorGeneral]);
 
   const confirmar = async () => {
     let usuario: { id?: number } = {};
@@ -203,21 +260,38 @@ export default function CheckoutPage() {
       return;
     }
 
-    // Sin carrito, mínimo por presentación o stock: no se llama a api.post.
-    if (!validarTodo(formCheckout(items, metodoPago))) return;
+    // Sin carrito, mínimo por presentación, stock o entrega: no se llama a api.post.
+    const errorPlan = planCuotas.validar();
+    const form = formCheckout(
+      items,
+      metodoPago,
+      direccion,
+      gps?.latitud ?? null,
+      gps?.longitud ?? null,
+    );
+    if (!validarTodo(form)) return;
+    if (errorPlan) return;
 
     const monto = total();
     setCargando(true);
     try {
       const res = await api.post('/pedidos', {
         usuarioId: usuario.id,
-        direccion: '',
-        // El backend sigue persistiendo solo CONTADO/CREDITO; el flujo Sandbox
+        direccion: direccion.trim(),
+        latitud_entrega: gps?.latitud,
+        longitud_entrega: gps?.longitud,
+        // El backend sigue persistiendo solo CONTADO/CREDITO; el flujo Pago
         // se registra como CONTADO recién cuando el pago es aprobado.
         tipo_pago: metodoPago === 'CREDITO' ? 'CREDITO' : 'CONTADO',
         ...(metodoPago === 'CONTADO' ? { montoPagado: monto } : {}),
         ...(metodoPago === 'CREDITO'
-          ? { notas: 'Crédito solicitado desde la tienda' }
+          ? {
+              notas: 'Crédito solicitado desde la tienda',
+              cuotas: planCuotas.cuotas.map(cuota => ({
+                fecha_vencimiento: cuota.fecha_vencimiento,
+                monto: Number(cuota.monto),
+              })),
+            }
           : {}),
         items: items.map(i => ({
           producto_id: i.id,
@@ -229,11 +303,12 @@ export default function CheckoutPage() {
       const id = res.data.pedidoId ?? res.data.id;
       setPedidoId(id);
       vaciar();
+      if (metodoPago === 'CREDITO') planCuotas.reiniciar();
 
-      if (metodoPago === 'SANDBOX') {
-        setReferenciaSandbox(generarReferenciaSandbox());
+      if (metodoPago === 'PAGO') {
+        setReferenciaPago(generarReferenciaPago());
         setMontoPedido(monto);
-        setEtapa('sandbox');
+        setEtapa('pago');
       } else {
         setEtapa('exito');
       }
@@ -276,7 +351,7 @@ export default function CheckoutPage() {
     );
   }
 
-  if (etapa === 'sandbox' && pedidoId) {
+  if (etapa === 'pago' && pedidoId) {
     return (
       <main className="prolimal-page min-h-screen px-4 py-12 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-2xl">
@@ -291,7 +366,7 @@ export default function CheckoutPage() {
             <PanelPagoSandbox
               pedidoId={pedidoId}
               monto={montoPedido}
-              referencia={referenciaSandbox}
+              referencia={referenciaPago}
               onAprobado={onPagoAprobado}
             />
           </div>
@@ -335,7 +410,7 @@ export default function CheckoutPage() {
                 {pagoAprobado.referencia}
               </p>
               <p className="mt-2 text-[11px] font-semibold text-prolimal-ink-500 dark:text-prolimal-ink-200">
-                Entorno de Prueba / Sandbox · sin cobro real
+                Entorno de Prueba · sin cobro real
               </p>
             </div>
           )}
@@ -373,6 +448,56 @@ export default function CheckoutPage() {
         <div className="mt-8">
           <AvisoErrorFormulario mensaje={errorGeneral || (enviado ? errores.items : undefined)} />
         </div>
+
+        <section className="mt-8 rounded-[2rem] border border-prolimal-ink-900/10 bg-card p-5 shadow-[0_24px_60px_-46px_rgba(11,37,32,0.45)] dark:border-prolimal-sand-100/10 dark:bg-card-dark sm:p-6">
+          <div className="flex items-center gap-2">
+            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-prolimal-teal-100 text-prolimal-teal-700 dark:bg-prolimal-teal-900/30 dark:text-prolimal-teal-300">
+              <MapPin className="h-4 w-4" />
+            </span>
+            <div>
+              <h2 className="text-[10px] font-bold uppercase tracking-[0.2em] text-prolimal-ink-400 dark:text-prolimal-ink-300">
+                Entrega
+              </h2>
+              <p className="text-sm font-medium text-prolimal-ink-500 dark:text-prolimal-ink-200">
+                Indicá dónde querés recibir tu pedido.
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-4">
+            <label
+              htmlFor="direccion-entrega"
+              className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.16em] text-prolimal-ink-400 dark:text-prolimal-ink-300"
+            >
+              Dirección de entrega *
+            </label>
+            <input
+              id="direccion-entrega"
+              placeholder="Calle, número, referencia..."
+              value={direccion}
+              onChange={(e) => setDireccion(e.target.value)}
+              className={claseCampo(Boolean(enviado && errores.direccion), 'prolimal-input')}
+              aria-invalid={Boolean(enviado && errores.direccion)}
+              aria-describedby={enviado && errores.direccion ? 'error-direccion-entrega' : undefined}
+            />
+            <CampoError
+              id="error-direccion-entrega"
+              mensaje={enviado ? errores.direccion : undefined}
+            />
+          </div>
+
+          <div className="mt-4">
+            <MapaEntrega
+              gps={gps}
+              onChange={setGps}
+              invalido={Boolean(enviado && (!gps?.latitud || !gps?.longitud))}
+              titulo="Ubicación de entrega *"
+            />
+            <CampoError
+              mensaje={enviado ? errores.latitud || errores.longitud : undefined}
+            />
+          </div>
+        </section>
 
         <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-[1.12fr_0.88fr]">
           <section className="rounded-[2rem] border border-prolimal-ink-900/10 bg-card p-5 shadow-[0_24px_60px_-46px_rgba(11,37,32,0.45)] dark:border-prolimal-sand-100/10 dark:bg-card-dark sm:p-6">
@@ -480,6 +605,19 @@ export default function CheckoutPage() {
               <CampoError mensaje={enviado ? errores.metodoPago : undefined} />
             </fieldset>
 
+            {metodoPago === 'CREDITO' && (
+              <PlanCuotas
+                total={montoTotal}
+                cuotas={planCuotas.cuotas}
+                suma={planCuotas.suma}
+                diferencia={planCuotas.diferencia}
+                error={planCuotas.error}
+                onActualizar={planCuotas.actualizarCuota}
+                onAgregar={planCuotas.agregarCuota}
+                onQuitar={planCuotas.quitarCuota}
+              />
+            )}
+
             <div className="rounded-[2rem] border border-prolimal-ink-900/10 bg-prolimal-ink-900 p-6 text-prolimal-sand-50 dark:border-prolimal-sand-100/10">
               <button
                 type="button"
@@ -487,13 +625,13 @@ export default function CheckoutPage() {
                 disabled={cargando}
                 className="group flex w-full items-center justify-center gap-2 rounded-full bg-prolimal-sand-50 py-4 text-base font-extrabold text-prolimal-ink-900 transition-all hover:-translate-y-0.5 hover:bg-white disabled:pointer-events-none disabled:opacity-50"
               >
-                {cargando ? 'Procesando...' : metodoPago === 'SANDBOX' ? 'Continuar al pago' : 'Confirmar pedido'}
+                {cargando ? 'Procesando...' : metodoPago === 'PAGO' ? 'Continuar al pago' : 'Confirmar pedido'}
                 {!cargando && <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />}
               </button>
 
               <p className="mt-4 text-center text-[11px] leading-relaxed text-prolimal-sand-100/55">
-                {metodoPago === 'SANDBOX'
-                  ? 'Tu pedido se reserva ahora; el pago se confirma en el panel Sandbox.'
+                {metodoPago === 'PAGO'
+                  ? 'Tu pedido se reserva ahora; el pago se confirma en el panel de pago.'
                   : 'Al confirmar, el personal de inventario te contactará por WhatsApp para coordinar la entrega.'}
               </p>
             </div>

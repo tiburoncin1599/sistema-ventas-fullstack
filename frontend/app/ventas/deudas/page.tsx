@@ -4,6 +4,14 @@ import { api, apiFetchBlob } from '@/lib/api';
 import { formatCurrency } from '@/lib/utils';
 import { AlertCircle, CheckCircle2, Clock, Download, Wallet } from 'lucide-react';
 
+interface CuotaDeuda {
+  id: number;
+  numero: number;
+  fecha_vencimiento: string;
+  monto: number;
+  monto_pagado: number;
+}
+
 interface Deuda {
   id: number;
   monto: number;
@@ -13,6 +21,23 @@ interface Deuda {
   fecha_creacion: string;
   usuario: { nombre: string };
   vendedor?: { nombre: string } | null;
+  cuotas?: CuotaDeuda[];
+}
+
+function fechaCuota(valor: string) {
+  const fecha = new Date(`${String(valor).slice(0, 10)}T00:00:00`);
+  if (Number.isNaN(fecha.getTime())) return String(valor);
+  return fecha.toLocaleDateString('es-BO', {
+    day: '2-digit',
+    month: '2-digit',
+    year: '2-digit',
+  });
+}
+
+function estadoCuota(cuota: CuotaDeuda): 'pagada' | 'parcial' | 'pendiente' {
+  const saldo = Number(cuota.monto) - Number(cuota.monto_pagado);
+  if (saldo <= 0.009) return 'pagada';
+  return Number(cuota.monto_pagado) > 0 ? 'parcial' : 'pendiente';
 }
 
 export default function VentasDeudas() {
@@ -124,7 +149,7 @@ export default function VentasDeudas() {
             <table className="w-full min-w-[700px] lg:min-w-[760px]">
               <thead>
                 <tr className="border-b border-prolimal-ink-900/10 dark:border-prolimal-sand-100/10">
-                  {['Cliente', 'Descripción', 'Monto', 'Pagado', 'Saldo', 'Estado', 'Fecha'].map(h => (
+                  {['Cliente', 'Descripción', 'Plan de cuotas', 'Monto', 'Pagado', 'Saldo', 'Estado', 'Fecha'].map(h => (
                     <th key={h} className="px-5 py-4 text-left text-[10px] font-bold uppercase tracking-[0.14em] text-prolimal-ink-400 dark:text-prolimal-ink-300">
                       {h}
                     </th>
@@ -139,6 +164,34 @@ export default function VentasDeudas() {
                     <tr key={d.id} className="border-b border-prolimal-ink-900/[0.06] transition-colors last:border-0 hover:bg-prolimal-sand-50/60 dark:border-prolimal-sand-100/[0.06] dark:hover:bg-prolimal-ink-800/40">
                       <td className="px-5 py-4 text-sm font-semibold text-prolimal-ink-900 dark:text-prolimal-sand-50">{d.usuario?.nombre || '—'}</td>
                       <td className="px-5 py-4 text-sm font-medium text-prolimal-ink-500 dark:text-prolimal-ink-200">{d.descripcion || '—'}</td>
+                      <td className="px-5 py-4">
+                        {d.cuotas && d.cuotas.length > 0 ? (
+                          <ul className="space-y-1">
+                            {d.cuotas.map(cuota => {
+                              const estado = estadoCuota(cuota);
+                              return (
+                                <li
+                                  key={cuota.id}
+                                  className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                    estado === 'pagada'
+                                      ? 'bg-prolimal-green-100 text-prolimal-green-700 dark:bg-prolimal-green-900/25 dark:text-prolimal-green-300'
+                                      : estado === 'parcial'
+                                        ? 'bg-prolimal-orange-100 text-prolimal-orange-700 dark:bg-prolimal-orange-900/25 dark:text-prolimal-orange-300'
+                                        : 'bg-prolimal-sand-100 text-prolimal-ink-600 dark:bg-prolimal-ink-800 dark:text-prolimal-ink-200'
+                                  }`}
+                                >
+                                  <span>#{cuota.numero}</span>
+                                  <span>{fechaCuota(cuota.fecha_vencimiento)}</span>
+                                  <span>{formatCurrency(cuota.monto)}</span>
+                                  {estado === 'pagada' && <CheckCircle2 className="h-3 w-3" />}
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        ) : (
+                          <span className="text-xs font-medium text-prolimal-ink-400 dark:text-prolimal-ink-300">—</span>
+                        )}
+                      </td>
                       <td className="px-5 py-4 text-sm font-medium text-prolimal-ink-600 dark:text-prolimal-ink-200">{formatCurrency(d.monto)}</td>
                       <td className="px-5 py-4 text-sm font-medium text-prolimal-ink-600 dark:text-prolimal-ink-200">{formatCurrency(d.monto_pagado)}</td>
                       <td className={`px-5 py-4 text-sm font-bold ${saldo > 0 ? 'text-prolimal-coral-700 dark:text-prolimal-coral-300' : 'text-prolimal-green-700 dark:text-prolimal-green-300'}`}>

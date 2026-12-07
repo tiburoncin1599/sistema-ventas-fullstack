@@ -57,6 +57,32 @@ export interface TopProductosResult {
   masRentables: ProductoRanking[];
 }
 
+export interface ClienteDistrito {
+  id: number;
+  nombre: string;
+  email: string;
+  telefono: string | null;
+  ubicacion: string | null;
+  vendedor: string | null;
+  latitud: number | null;
+  longitud: number | null;
+  pedidos_semana: number;
+  pedidos_mes: number;
+  pedidos_totales: number;
+  total_gastado: number;
+  ultima_compra: string | null;
+}
+
+export interface ZonaClientes {
+  distrito: string;
+  total_clientes: number;
+  pedidos_semana: number;
+  pedidos_mes: number;
+  total_gastado: number;
+  vendedores: string[];
+  clientes: ClienteDistrito[];
+}
+
 const num = (valor: unknown): number => {
   const n = Number(valor);
   return Number.isFinite(n) ? n : 0;
@@ -154,11 +180,12 @@ export class ReportesService {
       });
     }
     if (filtros.vendedorId) {
-      // `procesado_por` es el vendedor que gestionó el pedido (ver
-      // ReportesController: un rol 'ventas' nunca puede consultar a otro).
-      qb.andWhere('pe.procesado_por = :vendedorId', {
-        vendedorId: filtros.vendedorId,
-      });
+      // Incluye pedidos gestionados por ese vendedor ATENCIÓN TAMBIÉN los pedidos
+      // directos de clientes (donde procesado_por es NULL).
+      qb.andWhere(
+        `pe.procesado_por = :vendedorId OR pe.procesado_por IS NULL`,
+        { vendedorId: filtros.vendedorId },
+      );
     }
   }
 
@@ -491,6 +518,194 @@ export class ReportesService {
       LIMIT 20
     `;
     return this.dataSource.query(sql, params);
+  }
+
+  /**
+   * Ventas agrupadas por el distrito declarado del cliente. Es la base del
+   * mapa de zonas: sólo cuentan pedidos no cancelados.
+   */
+  async ventasPorDistrito(filtros: FiltroReportesDto | FiltrosEfectivos) {
+    const f = this.resolver(filtros);
+    const { sql: base, params } = this.condicionesPedidos(f);
+    return this.dataSource.query(
+      `
+      SELECT
+        COALESCE(NULLIF(TRIM(u.distrito), ''), 'Sin distrito') AS distrito,
+        COUNT(DISTINCT pe.id)::int AS total_pedidos,
+        COUNT(DISTINCT pe.usuario_id)::int AS clientes,
+        COALESCE(SUM(pe.total), 0) AS total_vendido
+      FROM pedidos pe
+      INNER JOIN usuarios u ON u.id = pe.usuario_id
+      WHERE ${base} AND pe.estado <> 'cancelado'
+      GROUP BY 1
+      ORDER BY total_vendido DESC
+      `,
+      params,
+    );
+  }
+
+  /**
+   * Clientes agrupados por distrito con su detalle, el vendedor que los
+   * registró en la última visita y pedidos de la semana/mes en curso.
+   */
+  async clientesPorDistrito(
+    filtros: FiltroReportesDto | FiltrosEfectivos,
+  ): Promise<ZonaClientes[]> {
+    const f = this.resolver(filtros);
+    const params: unknown[] = [];
+    let filtroVendedor = '';
+    if (f.vendedorId) {
+      params.push(f.vendedorId);
+      filtroVendedor = ` AND pe.procesado_por = $${params.length}::int`;
+    }
+
+    const filas = await this.dataSource.query<
+      Record<string, unknown>[]
+    >(
+      `
+      SELECT
+        COALESCE(NULLIF(TRIM(u.distrito), ''), 'Sin distrito') AS distrito,
+        u.id,
+        u.nombre,
+        u.email,
+        u.telefono,
+        u.ubicacion,
+        v.nombre AS vendedor,
+        latest.latitud,
+        latest.longitud,
+        COUNT(pe.id) FILTER (
+          WHERE pe.creado_en >= DATE_TRUNC('week', now())
+        )::int AS pedidos_semana,
+        COUNT(pe.id) FILTER (
+          WHERE pe.creado_en >= DATE_TRUNC('month', now())
+        )::int AS pedidos_mes,
+        COUNT(pe.id)::int AS pedidos_totales,
+        COALESCE(SUM(pe.total), 0) AS total_gastado,
+        MAX(pe.creado_en) AS ultima_compra
+      FROM usuarios u
+      LEFT JOIN pedidos pe
+        ON pe.usuario_id = u.id AND pe.estado <> 'cancelado'${filtroVendedor}
+      LEFT JOIN LATERAL (
+        SELECT cv.vendedor_id, cv.latitud, cv.longitud
+        FROM cliente_visitas cv
+        WHERE cv.cliente_id = u.id
+        ORDER BY cv.creado_en DESC
+        LIMIT 1
+      ) latest ON TRUE
+      LEFT JOIN usuarios v ON v.id = latest.vendedor_id
+      WHERE u.rol = 'cliente' AND u.activo = true
+      GROUP BY u.id, u.nombre, u.email, u.telefono, u.ubicacion, u.distrito,
+               v.nombre, latest.latitud, latest.longitud
+      `,
+      params,
+    );
+
+    interface Zona extends Omit<ZonaClientes, 'vendedores'> {
+      vendedores: Set<string>;
+    }
+
+    const zonas = new Map<string, Zona>();
+    for (const fila of filas) {
+      const distrito = String(fila.distrito);
+      const zona =
+        zonas.get(distrito) ??
+        {
+          distrito,
+          total_clientes: 0,
+          pedidos_semana: 0,
+          pedidos_mes: 0,
+          total_gastado: 0,
+          vendedores: new Set<string>(),
+          clientes: [],
+        };
+
+      const cliente: ClienteDistrito = {
+        id: num(fila.id),
+        nombre: String(fila.nombre ?? ''),
+        email: String(fila.email ?? ''),
+        telefono: fila.telefono == null ? null : String(fila.telefono),
+        ubicacion: fila.ubicacion == null ? null : String(fila.ubicacion),
+        vendedor: fila.vendedor == null ? null : String(fila.vendedor),
+        latitud: fila.latitud == null ? null : num(fila.latitud),
+        longitud: fila.longitud == null ? null : num(fila.longitud),
+        pedidos_semana: num(fila.pedidos_semana),
+        pedidos_mes: num(fila.pedidos_mes),
+        pedidos_totales: num(fila.pedidos_totales),
+        total_gastado: num(fila.total_gastado),
+        ultima_compra:
+          fila.ultima_compra == null ? null : String(fila.ultima_compra),
+      };
+
+      zona.clientes.push(cliente);
+      zona.total_clientes += 1;
+      zona.pedidos_semana += cliente.pedidos_semana;
+      zona.pedidos_mes += cliente.pedidos_mes;
+      zona.total_gastado += cliente.total_gastado;
+      if (cliente.vendedor) zona.vendedores.add(cliente.vendedor);
+      zonas.set(distrito, zona);
+    }
+
+    return Array.from(zonas.values())
+      .map((zona) => ({
+        ...zona,
+        vendedores: Array.from(zona.vendedores),
+      }))
+      .sort((a, b) => b.total_gastado - a.total_gastado);
+  }
+
+  /**
+   * Historial de asignaciones de pedidos a vendedores. Se apoya en la
+   * auditoría transaccional que escribe `asignarVendedor`.
+   */
+  async asignaciones(filtros: FiltroReportesDto | FiltrosEfectivos) {
+    const f = this.resolver(filtros);
+    const condiciones: string[] = [
+      "a.accion = 'asignar_vendedor'",
+      "a.entidad = 'pedido'",
+    ];
+    const params: unknown[] = [];
+    if (f.fechaInicio) {
+      params.push(f.fechaInicio);
+      condiciones.push(`a.creado_en >= $${params.length}::date`);
+    }
+    if (f.fechaFin) {
+      params.push(f.fechaFin);
+      condiciones.push(
+        `a.creado_en < ($${params.length}::date + INTERVAL '1 day')`,
+      );
+    }
+    if (f.vendedorId) {
+      params.push(f.vendedorId);
+      condiciones.push(
+        `(a.valor_nuevo->>'procesado_por')::int = $${params.length}::int`,
+      );
+    }
+
+    return this.dataSource.query(
+      `
+      SELECT
+        a.id,
+        a.entidad_id AS pedido_id,
+        a.creado_en,
+        a.usuario_id AS asignado_por_id,
+        a.usuario_nombre AS asignado_por,
+        (a.valor_nuevo->>'procesado_por')::int AS vendedor_id,
+        v.nombre AS vendedor,
+        pe.total,
+        pe.estado,
+        pe.tipo_pago,
+        cli.nombre AS cliente
+      FROM auditoria a
+      LEFT JOIN usuarios v
+        ON v.id = (a.valor_nuevo->>'procesado_por')::int
+      LEFT JOIN pedidos pe ON pe.id = a.entidad_id
+      LEFT JOIN usuarios cli ON cli.id = pe.usuario_id
+      WHERE ${condiciones.join(' AND ')}
+      ORDER BY a.creado_en DESC
+      LIMIT 200
+      `,
+      params,
+    );
   }
 
   async exportarCSV(tipo: string, filtros: FiltrosEfectivos): Promise<string> {

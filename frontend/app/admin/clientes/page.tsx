@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { api } from '@/lib/api';
 import { useValidacionFormulario } from '@/lib/hooks/use-validacion-formulario';
 import {
@@ -14,6 +15,17 @@ import {
 } from '@/lib/validacion';
 import { AvisoErrorFormulario, CampoError, claseCampo } from '@/components/ui/CampoError';
 import { ChevronRight, IdCard, MapPin, Phone, Plus, Search, X } from 'lucide-react';
+import { DISTRITOS_SUGERIDOS } from '@/lib/distritos';
+import type { PuntoGps } from '@/components/MapaCliente';
+
+const MapaCliente = dynamic(() => import('@/components/MapaCliente'), {
+  ssr: false,
+  loading: () => (
+    <p className="text-sm font-medium text-prolimal-ink-400 dark:text-prolimal-ink-300">
+      Cargando mapa...
+    </p>
+  ),
+});
 
 interface Cliente {
   id: number;
@@ -22,6 +34,9 @@ interface Cliente {
   telefono?: string;
   carnet?: string;
   ubicacion?: string;
+  distrito?: string;
+  latitud?: number | null;
+  longitud?: number | null;
   activo: boolean;
   creado_en: string;
 }
@@ -32,6 +47,9 @@ type ClienteForm = {
   telefono: string;
   carnet: string;
   ubicacion: string;
+  distrito: string;
+  latitud: number | null;
+  longitud: number | null;
 };
 
 const FORM_VACIO: ClienteForm = {
@@ -40,7 +58,12 @@ const FORM_VACIO: ClienteForm = {
   telefono: '',
   carnet: '',
   ubicacion: '',
+  distrito: '',
+  latitud: null,
+  longitud: null,
 };
+
+type CampoTextoCliente = 'nombre' | 'email' | 'telefono' | 'carnet' | 'ubicacion' | 'distrito';
 
 const CORREO_DUPLICADO = /ya está registrado|already (registered|exists)/i;
 
@@ -99,6 +122,21 @@ export default function AdminClientes() {
             longitudMaxima(valores.ubicacion, 255, 'La ubicación es demasiado larga'),
           ),
         ],
+        [
+          'distrito',
+          primero(
+            requerido(valores.distrito, 'El distrito es obligatorio'),
+            longitudMaxima(valores.distrito, 100, 'El distrito es demasiado largo'),
+          ),
+        ],
+        [
+          'latitud',
+          requerido(valores.latitud ?? '', 'Marcá la ubicación del cliente en el mapa'),
+        ],
+        [
+          'longitud',
+          requerido(valores.longitud ?? '', 'Marcá la ubicación del cliente en el mapa'),
+        ],
       ]),
     [],
   );
@@ -119,10 +157,21 @@ export default function AdminClientes() {
   const mensajeError = (campo: keyof ClienteForm) =>
     enviado || tocados[campo] ? errores[campo] : undefined;
 
-  const actualizarCampo = (campo: keyof ClienteForm, valor: string) => {
+  const actualizarCampo = (campo: CampoTextoCliente, valor: string) => {
     const nuevo: ClienteForm = { ...form, [campo]: valor };
     setForm(nuevo);
     validarCampo(campo, nuevo);
+  };
+
+  const cambiarGps = (punto: PuntoGps | null) => {
+    const nuevo: ClienteForm = {
+      ...form,
+      latitud: punto?.latitud ?? null,
+      longitud: punto?.longitud ?? null,
+    };
+    setForm(nuevo);
+    validarCampo('latitud', nuevo);
+    validarCampo('longitud', nuevo);
   };
 
   const cargar = async () => {
@@ -173,6 +222,9 @@ export default function AdminClientes() {
         telefono: form.telefono.trim(),
         carnet: form.carnet.trim(),
         ubicacion: form.ubicacion.trim(),
+        distrito: form.distrito.trim(),
+        latitud: form.latitud ?? undefined,
+        longitud: form.longitud ?? undefined,
       };
       await api.post('/clientes', payload);
       cerrarCrear();
@@ -180,7 +232,7 @@ export default function AdminClientes() {
     } catch (err: unknown) {
       aplicarErroresBackend(
         err,
-        ['nombre', 'email', 'telefono', 'carnet', 'ubicacion', '_general'],
+        ['nombre', 'email', 'telefono', 'carnet', 'ubicacion', 'distrito', '_general'],
         {
           nombre: 'nombre',
           email: 'email',
@@ -190,6 +242,7 @@ export default function AdminClientes() {
           carnet: 'carnet',
           ubicacion: 'ubicacion',
           ubicación: 'ubicacion',
+          distrito: 'distrito',
         },
         'No se pudo guardar el cliente. Revisá los campos marcados.',
       );
@@ -211,6 +264,9 @@ export default function AdminClientes() {
         telefono: form.telefono.trim(),
         carnet: form.carnet.trim(),
         ubicacion: form.ubicacion.trim(),
+        distrito: form.distrito.trim(),
+        latitud: form.latitud ?? undefined,
+        longitud: form.longitud ?? undefined,
       };
       await api.put(`/clientes/${modalCliente.id}`, payload);
       cerrarEditar();
@@ -218,7 +274,7 @@ export default function AdminClientes() {
     } catch (err: unknown) {
       aplicarErroresBackend(
         err,
-        ['nombre', 'email', 'telefono', 'carnet', 'ubicacion', '_general'],
+        ['nombre', 'email', 'telefono', 'carnet', 'ubicacion', 'distrito', '_general'],
         {
           nombre: 'nombre',
           email: 'email',
@@ -228,6 +284,7 @@ export default function AdminClientes() {
           carnet: 'carnet',
           ubicacion: 'ubicacion',
           ubicación: 'ubicacion',
+          distrito: 'distrito',
         },
         'No se pudo actualizar el cliente. Revisá los campos marcados.',
       );
@@ -249,6 +306,9 @@ export default function AdminClientes() {
       telefono: c.telefono || '',
       carnet: c.carnet || '',
       ubicacion: c.ubicacion || '',
+      distrito: c.distrito || '',
+      latitud: c.latitud ?? null,
+      longitud: c.longitud ?? null,
     });
     reiniciar();
   };
@@ -275,6 +335,12 @@ export default function AdminClientes() {
   const errorEmail = mensajeError('email');
   const errorTelefono = mensajeError('telefono');
   const errorUbicacion = mensajeError('ubicacion');
+  const errorDistrito = mensajeError('distrito');
+  const errorGps = mensajeError('latitud') || mensajeError('longitud');
+  const gps: PuntoGps | null =
+    form.latitud != null && form.longitud != null
+      ? { latitud: form.latitud, longitud: form.longitud, precision: null }
+      : null;
 
   return (
     <div className="pb-10">
@@ -347,6 +413,11 @@ export default function AdminClientes() {
               {c.ubicacion && (
                 <p className="mt-2.5 flex items-center gap-1.5 truncate text-xs font-medium text-prolimal-ink-400 dark:text-prolimal-ink-300">
                   <MapPin className="h-3 w-3 shrink-0" /> {c.ubicacion}
+                </p>
+              )}
+              {c.distrito && (
+                <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-full bg-prolimal-teal-100 px-2.5 py-1 text-[11px] font-bold text-prolimal-teal-800 dark:bg-prolimal-teal-900/30 dark:text-prolimal-teal-200">
+                  <MapPin className="h-3 w-3 shrink-0" /> {c.distrito}
                 </p>
               )}
             </div>
@@ -426,6 +497,34 @@ export default function AdminClientes() {
                   aria-describedby={errorUbicacion ? 'error-ubicacion-cliente-nuevo' : undefined} />
                 <CampoError id="error-ubicacion-cliente-nuevo" mensaje={errorUbicacion} />
               </div>
+              <div>
+                <input
+                  id="distrito-cliente-nuevo"
+                  list="distritos-sugeridos-nuevo"
+                  placeholder="Distrito / Zona *"
+                  value={form.distrito}
+                  onChange={e => actualizarCampo('distrito', e.target.value)}
+                  onBlur={() => marcarTocado('distrito')}
+                  className={claseCampo(Boolean(errorDistrito), 'prolimal-input')}
+                  aria-invalid={Boolean(errorDistrito)}
+                  aria-describedby={errorDistrito ? 'error-distrito-cliente-nuevo' : undefined}
+                />
+                <datalist id="distritos-sugeridos-nuevo">
+                  {DISTRITOS_SUGERIDOS.map((distrito) => (
+                    <option key={distrito} value={distrito} />
+                  ))}
+                </datalist>
+                <CampoError id="error-distrito-cliente-nuevo" mensaje={errorDistrito} />
+              </div>
+              <div
+                role="group"
+                aria-label="Ubicación del cliente"
+                aria-invalid={Boolean(errorGps)}
+                aria-describedby={errorGps ? 'error-gps-cliente-nuevo' : undefined}
+              >
+                <MapaCliente gps={gps} onChange={cambiarGps} invalido={Boolean(errorGps)} />
+                <CampoError id="error-gps-cliente-nuevo" mensaje={errorGps} />
+              </div>
               <p className="text-xs font-medium text-prolimal-ink-400 dark:text-prolimal-ink-300">Se generará una contraseña automática de acceso</p>
             </div>
             <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row">
@@ -482,6 +581,10 @@ export default function AdminClientes() {
                   <span className="text-right text-sm font-semibold text-prolimal-ink-700 dark:text-prolimal-sand-100">{modalCliente.ubicacion}</span>
                 </div>
               )}
+              <div className="flex justify-between gap-4 border-b border-prolimal-ink-900/5 py-3 dark:border-prolimal-sand-100/10">
+                <span className="text-xs font-bold uppercase tracking-[0.12em] text-prolimal-ink-400 dark:text-prolimal-ink-300">Distrito</span>
+                <span className="text-right text-sm font-semibold text-prolimal-ink-700 dark:text-prolimal-sand-100">{modalCliente.distrito || 'Sin asignar'}</span>
+              </div>
               <div className="flex justify-between gap-4 border-b border-prolimal-ink-900/5 py-3 dark:border-prolimal-sand-100/10">
                 <span className="text-xs font-bold uppercase tracking-[0.12em] text-prolimal-ink-400 dark:text-prolimal-ink-300">Registrado</span>
                 <span className="text-sm font-semibold text-prolimal-ink-700 dark:text-prolimal-sand-100">{new Date(modalCliente.creado_en).toLocaleDateString()}</span>
@@ -564,6 +667,34 @@ export default function AdminClientes() {
                   aria-invalid={Boolean(errorUbicacion)}
                   aria-describedby={errorUbicacion ? 'error-ubicacion-cliente-editar' : undefined} />
                 <CampoError id="error-ubicacion-cliente-editar" mensaje={errorUbicacion} />
+              </div>
+              <div>
+                <input
+                  id="distrito-cliente-editar"
+                  list="distritos-sugeridos-editar"
+                  placeholder="Distrito / Zona *"
+                  value={form.distrito}
+                  onChange={e => actualizarCampo('distrito', e.target.value)}
+                  onBlur={() => marcarTocado('distrito')}
+                  className={claseCampo(Boolean(errorDistrito), 'prolimal-input')}
+                  aria-invalid={Boolean(errorDistrito)}
+                  aria-describedby={errorDistrito ? 'error-distrito-cliente-editar' : undefined}
+                />
+                <datalist id="distritos-sugeridos-editar">
+                  {DISTRITOS_SUGERIDOS.map((distrito) => (
+                    <option key={distrito} value={distrito} />
+                  ))}
+                </datalist>
+                <CampoError id="error-distrito-cliente-editar" mensaje={errorDistrito} />
+              </div>
+              <div
+                role="group"
+                aria-label="Ubicación del cliente"
+                aria-invalid={Boolean(errorGps)}
+                aria-describedby={errorGps ? 'error-gps-cliente-editar' : undefined}
+              >
+                <MapaCliente gps={gps} onChange={cambiarGps} invalido={Boolean(errorGps)} />
+                <CampoError id="error-gps-cliente-editar" mensaje={errorGps} />
               </div>
             </div>
             <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row">

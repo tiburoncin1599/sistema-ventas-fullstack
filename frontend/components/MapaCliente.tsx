@@ -6,6 +6,9 @@ import 'leaflet/dist/leaflet.css';
 
 type MapaInterno = L.Map & { _mapPane?: HTMLElement | null };
 
+// Mercado La Pampa (Cochabamba) como punto inicial del mapa.
+const CENTRO_COCHABAMBA: [number, number] = [-17.402672, -66.152155];
+
 const panByOriginal = (L.Map.prototype as unknown as {
   panBy: (offset: L.PointExpression, options?: L.PanOptions) => L.Map;
 }).panBy;
@@ -38,9 +41,16 @@ interface Props {
   gps: PuntoGps | null;
   onChange: (g: PuntoGps | null) => void;
   invalido?: boolean;
+  /** Etiqueta del bloque; se reutiliza en checkout y administración. */
+  titulo?: string;
 }
 
-export default function MapaCliente({ gps, onChange, invalido = false }: Props) {
+export default function MapaCliente({
+  gps,
+  onChange,
+  invalido = false,
+  titulo = 'Ubicación del cliente *',
+}: Props) {
   const [estadoGps, setEstadoGps] = useState<EstadoGps>('inactivo');
   const [errorGps, setErrorGps] = useState('');
   const [busquedaMapa, setBusquedaMapa] = useState('');
@@ -88,11 +98,17 @@ export default function MapaCliente({ gps, onChange, invalido = false }: Props) 
   };
 
   const buscarLugar = async (q: string) => {
-    if (!q.trim()) return setResultadosMapa([]);
+    const texto = q.trim();
+    if (!texto) return setResultadosMapa([]);
     setBuscandoMapa(true);
     try {
+      const consulta = /cochabamba|quillacollo|sacaba|colcapirhua|bolivia/i.test(
+        texto,
+      )
+        ? texto
+        : `${texto}, Cochabamba, Bolivia`;
       const res = await fetch(
-        `https://nominatim.openstreetmap.org/search?format=json&limit=5&q=${encodeURIComponent(q)}`,
+        `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=bo&q=${encodeURIComponent(consulta)}`,
       );
       const datos = await res.json();
       setResultadosMapa(
@@ -160,7 +176,7 @@ export default function MapaCliente({ gps, onChange, invalido = false }: Props) 
     if (!contenedor || mapaRef.current) return;
 
     const mapa = L.map(contenedor, {
-      center: [-17.7833, -63.1821],
+      center: CENTRO_COCHABAMBA,
       zoom: 13,
       worldCopyJump: true,
     });
@@ -220,7 +236,7 @@ export default function MapaCliente({ gps, onChange, invalido = false }: Props) 
         : 'dark:border-prolimal-border/50'
     }`}>
       <p className={`text-sm font-medium mb-3 ${invalido ? 'text-prolimal-red-700 dark:text-prolimal-red-300' : 'dark:text-prolimal-light'}`}>
-        Ubicación del cliente *
+        {titulo}
       </p>
 
       <input

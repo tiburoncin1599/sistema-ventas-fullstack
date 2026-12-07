@@ -5,7 +5,9 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import type { LucideIcon } from 'lucide-react';
 import {
+  Activity,
   ArrowLeftRight,
+  BadgePercent,
   BarChart3,
   BellRing,
   Boxes,
@@ -15,13 +17,17 @@ import {
   MapPin,
   Menu,
   Package,
+  PackagePlus,
   Settings,
   Store,
+  UserCheck,
   Users,
   Wallet,
   X,
 } from 'lucide-react';
 import DarkModeToggle from '@/components/DarkModeToggle';
+import AlertasStock from '@/components/admin/AlertasStock';
+import AsistenteInterno from '@/components/admin/AsistenteInterno';
 import { esRol, etiquetaRol, normalizarRol } from '@/lib/roles';
 import { useDrawerAccesible } from '@/lib/useDrawerAccesible';
 
@@ -54,7 +60,11 @@ function useAuth() {
     checkUser();
     const onStorage = () => checkUser();
     window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    window.addEventListener('auth-change', onStorage);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('auth-change', onStorage);
+    };
   }, []);
 
   return usuario;
@@ -84,17 +94,22 @@ export default function AdminLayout({
   const seccionesAdmin: SeccionMenu[] = [
     { href: '/admin/productos', titulo: 'Productos', desc: 'Gestión de productos', roles: ['admin', 'inventario'], Icono: Package, esPanel: true },
     { href: '/admin/inventario', titulo: 'Inventario', desc: 'Control de existencias', roles: ['admin', 'inventario'], Icono: Boxes, esPanel: true },
+    { href: '/admin/reabastecimiento', titulo: 'Reabastecimiento', desc: 'Reposición y compras de stock', roles: ['admin', 'inventario'], Icono: PackagePlus, esPanel: true },
+    { href: '/admin/promociones', titulo: 'Promociones', desc: 'Descuentos, vigencia y banners', roles: ['admin'], Icono: BadgePercent, esPanel: true },
     { href: '/admin/kardex', titulo: 'Kardex', desc: 'Entradas, salidas y saldos', roles: ['admin', 'inventario'], Icono: ArrowLeftRight, esPanel: true },
     { href: '/admin/notificaciones', titulo: 'Notificaciones', desc: 'Avisos e historial de envíos', roles: ['admin', 'inventario', 'ventas'], Icono: BellRing, esPanel: true },
     { href: '/admin/pedidos', titulo: 'Pedidos', desc: 'Gestión de pedidos', roles: ['admin', 'inventario'], Icono: ClipboardList, esPanel: true },
     { href: '/admin/listado-pedidos', titulo: 'Listado de pedidos', desc: 'Fecha, monto y estado', roles: ['admin', 'inventario'], Icono: List, esPanel: true },
     { href: '/admin/ubicaciones', titulo: 'Ubicaciones', desc: 'Seguimiento de vendedores', roles: ['admin', 'inventario'], Icono: MapPin, esPanel: true },
+    { href: '/admin/mapa-clientes', titulo: 'Clientes por distrito', desc: 'Mapa de ventas y clientes por zona', roles: ['admin'], Icono: MapPin, esPanel: true },
+    { href: '/admin/asignaciones', titulo: 'Asignaciones', desc: 'Pedidos asignados a vendedores', roles: ['admin'], Icono: UserCheck, esPanel: true },
     { href: '/admin/clientes', titulo: 'Clientes', desc: 'Registro de clientes', roles: ['admin'], Icono: Users, esPanel: true },
     { href: '/admin/usuarios', titulo: 'Usuarios', desc: 'Gestión de usuarios', roles: ['admin'], Icono: Settings, esPanel: true },
     { href: '/admin/ventas', titulo: 'Ventas', desc: 'Ventas y comprobantes', roles: ['admin', 'inventario', 'ventas'], Icono: Store, esPanel: true },
     { href: '/admin/deudas', titulo: 'Deudas', desc: 'Gestión de deudas', roles: ['admin', 'inventario', 'ventas'], Icono: Wallet, esPanel: true },
     { href: '/admin/reportes', titulo: 'Reportes', desc: 'Reportes del sistema', roles: ['admin'], Icono: BarChart3, esPanel: true },
     { href: '/admin/rendimiento', titulo: 'Rendimiento', desc: 'Ventas por vendedor', roles: ['admin'], Icono: BarChart3, esPanel: true },
+    { href: '/admin/monitoreo', titulo: 'Monitoreo', desc: 'Actividad y páginas visitadas', roles: ['admin'], Icono: Activity, esPanel: true },
   ];
 
   const visibles = seccionesAdmin.filter(s => esRol(usuario?.rol, ...s.roles));
@@ -252,6 +267,7 @@ export default function AdminLayout({
           </div>
 
           <div className="flex shrink-0 items-center gap-3">
+            {esRol(usuario?.rol, 'admin', 'inventario') && <AlertasStock />}
             <DarkModeToggle />
             <div className="hidden items-center gap-2 rounded-full border border-prolimal-ink-900/10 bg-card px-3 py-1.5 dark:border-prolimal-sand-100/10 dark:bg-prolimal-ink-800 lg:flex">
               <span className="flex h-8 w-8 items-center justify-center rounded-full bg-prolimal-teal-100 text-xs font-extrabold text-prolimal-teal-800 dark:bg-prolimal-teal-900/40 dark:text-prolimal-teal-200">
@@ -268,6 +284,8 @@ export default function AdminLayout({
           {children}
         </section>
       </main>
+
+      {esRol(usuario?.rol, 'admin', 'inventario') && <AsistenteInterno />}
     </div>
   );
 }

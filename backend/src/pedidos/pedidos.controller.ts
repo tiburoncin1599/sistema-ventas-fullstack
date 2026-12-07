@@ -25,7 +25,7 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
 import { ROLES, normalizarRol } from '../auth/roles.constant';
-import { type AuditorPedido } from './pedidos.service';
+import { normalizarTipoPago, type AuditorPedido } from './pedidos.service';
 import { Response, Request } from 'express';
 import * as QRCode from 'qrcode';
 import { ConfiguracionService } from '../configuracion/configuracion.service';
@@ -235,13 +235,23 @@ export class PedidosController {
   async crear(@Body() body: CrearPedidoDto, @Req() req: Request) {
     const user = req.user as { id: number; rol: string };
     const rol = normalizarRol(user.rol);
-    // El cliente nunca puede spoofear usuarioId/procesadoPor/tipoPago/montoPagado.
+    // El cliente nunca puede spoofear usuarioId/procesadoPor/montoPagado.
     const usuarioId = rol === ROLES.CLIENTE ? user.id : body.usuarioId || user.id;
     const procesadoPor = rol === ROLES.CLIENTE ? undefined : body.procesadoPor || user.id;
     // Se acepta la forma canónica `tipo_pago` y la legacy `tipoPago`.
+    const tipoPagoSolicitado = body.tipo_pago ?? body.tipoPago;
+    // El cliente solo puede elegir crédito desde la tienda; el contado queda
+    // reservado a la confirmación del pago sandbox para no inventar cobros.
     const tipoPago =
-      rol === ROLES.CLIENTE ? undefined : (body.tipo_pago ?? body.tipoPago);
+      rol === ROLES.CLIENTE
+        ? normalizarTipoPago(tipoPagoSolicitado) === 'CREDITO'
+          ? 'CREDITO'
+          : undefined
+        : tipoPagoSolicitado;
     const montoPagado = rol === ROLES.CLIENTE ? undefined : body.montoPagado;
+    // El cliente define su propio plan de cuotas; el backend valida fechas y
+    // montos y lo ajusta al total real del pedido.
+    const cuotas = body.cuotas;
 
     const pedido = await this.pedidosService.crear(
       usuarioId,
@@ -251,7 +261,10 @@ export class PedidosController {
       procesadoPor,
       tipoPago,
       montoPagado,
+      cuotas,
       this.auditor(req),
+      body.latitud_entrega,
+      body.longitud_entrega,
     );
     return {
       mensaje: 'Pedido creado correctamente',

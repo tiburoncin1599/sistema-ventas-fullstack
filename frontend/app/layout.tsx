@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { Fraunces, Manrope } from 'next/font/google';
+import RegistradorVisitas from '@/components/monitoreo/RegistradorVisitas';
 import './globals.css';
 
 const manrope = Manrope({
@@ -32,6 +33,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
       </head>
       <body className={`${manrope.variable} ${fraunces.variable} overflow-x-clip font-sans antialiased`}>
+        <RegistradorVisitas />
         {children}
       </body>
     </html>

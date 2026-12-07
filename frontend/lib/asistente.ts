@@ -8,7 +8,8 @@ export type IntencionAsistente =
   | 'reglas'
   | 'pedidos'
   | 'contacto'
-  | 'fallback';
+  | 'fallback'
+  | 'interno';
 
 export interface AccionAsistente {
   etiqueta: string;
@@ -64,5 +65,25 @@ export async function consultarAsistente(
   const { data } = await api.post<RespuestaAsistente>('/asistente/consultar', {
     mensaje,
   });
+  return data;
+}
+
+export const OPCIONES_INTERNAS: string[] = [
+  'Stock bajo',
+  'Reabastecimiento pendiente',
+  'Ventas de la semana',
+  'Deudas por cobrar',
+  'Productos más vendidos',
+  'Productos buscados',
+];
+
+/** Asistente operativo para admin e inventario. */
+export async function consultarAsistenteInterno(
+  mensaje: string,
+): Promise<RespuestaAsistente> {
+  const { data } = await api.post<RespuestaAsistente>(
+    '/asistente/interno/consultar',
+    { mensaje },
+  );
   return data;
 }

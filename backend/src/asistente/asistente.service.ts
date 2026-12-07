@@ -24,7 +24,8 @@ export type IntencionAsistente =
   | 'reglas'
   | 'pedidos'
   | 'contacto'
-  | 'fallback';
+  | 'fallback'
+  | 'interno';
 
 export interface AccionAsistente {
   etiqueta: string;
@@ -110,6 +111,10 @@ export class AsistenteService {
     if (this.esPrimeraCompra(normalizado)) {
       return this.respuestaGuiaPrimerPedido(autenticado);
     }
+    // Temas fuera del alcance del asistente se redirigen antes de buscar productos.
+    if (this.esFueraDeAlcance(normalizado)) {
+      return this.respuestaFallback(autenticado);
+    }
     if (this.esConsultaPedidos(normalizado)) {
       return this.respuestaPedidos(usuario, autenticado);
     }
@@ -127,6 +132,11 @@ export class AsistenteService {
     const terminos = this.terminosDe(texto);
 
     if (terminos.length === 0) {
+      // Sin un producto identifiable no se lista el catálogo completo: se
+      // ofrecen sólo las opciones válidas para desambiguar la consulta.
+      if (!this.esSolicitudCatalogo(normalizado)) {
+        return this.respuestaFallback(autenticado);
+      }
       if (productos.length === 0) return this.respuestaSinCatalogo(autenticado);
       return this.respuestaProductos(
         productos.slice(0, MAX_PRODUCTOS + 3),
@@ -251,6 +261,20 @@ export class AsistenteService {
 
   private esSaludo(normalizado: string): boolean {
     return /^(hola|holi|buenas|buenos dias|buenas tardes|buenas noches|hey)\b/.test(
+      normalizado,
+    );
+  }
+
+  /** Temas que el sistema no gestiona: se responden con opciones válidas. */
+  private esFueraDeAlcance(normalizado: string): boolean {
+    return /\b(envio|envios|enviar|entrega|entregas|domicilio|delivery|devolucion|devoluciones|cambio|cambios|garantia|reclamo|queja|descuento|descuentos|promocion|promociones|cupon|horario|horarios|sucursal|sucursales|instagram|facebook|correo|email)\b/.test(
+      normalizado,
+    );
+  }
+
+  /** Consultas genéricas que sí piden el catálogo, no una desambiguación. */
+  private esSolicitudCatalogo(normalizado: string): boolean {
+    return /\b(catalogo|productos|precios|lista|listado|inventario|todo|todos|venden|vende|tienen)\b/.test(
       normalizado,
     );
   }
@@ -518,13 +542,17 @@ export class AsistenteService {
   }
 
   private respuestaFallback(autenticado: boolean): RespuestaAsistente {
+    const acceso: AccionAsistente = autenticado
+      ? { etiqueta: 'Mis pedidos', url: '/cuenta/pedidos' }
+      : { etiqueta: 'Iniciar sesión', url: '/auth' };
+
     return {
       mensaje:
-        'No encontré una coincidencia clara con esa consulta. Puedo ayudarte con el catálogo y precios, las reglas de paquetes y pago, o el estado de tus pedidos si iniciás sesión. Si preferís atención directa, hablá con ventas.',
+        'No pude identificar una opción válida para esa consulta, o el tema está fuera de lo que puedo gestionar. Puedo ayudarte con catálogo y precios, reglas de paquetes y pago, cómo hacer tu primer pedido y el estado de tus pedidos. Elegí una de las opciones de abajo o escribinos por WhatsApp para atención directa.',
       intencion: 'fallback',
       autenticado,
       opciones: [...OPCIONES_ASISTENTE],
-      acciones: this.accionesBase(),
+      acciones: [...this.accionesBase(), acceso],
     };
   }
 }

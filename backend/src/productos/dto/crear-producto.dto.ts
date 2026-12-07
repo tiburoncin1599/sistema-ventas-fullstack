@@ -1,4 +1,4 @@
-import { IsString, IsNumber, IsInt, IsOptional, MaxLength, Min } from 'class-validator';
+import { IsString, IsNumber, IsInt, IsOptional, Length, MaxLength, Min } from 'class-validator';
 
 export class CrearProductoDto {
   @IsOptional()
@@ -6,11 +6,14 @@ export class CrearProductoDto {
   @MaxLength(50, { message: 'El código no puede superar los 50 caracteres' })
   codigo?: string;
 
-  @IsString({ message: 'El nombre es obligatorio' })
+  @Length(1, 150, {
+    message: 'El nombre es obligatorio y no puede superar los 150 caracteres',
+  })
   nombre!: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(1000, { message: 'La descripción no puede superar los 1000 caracteres' })
   descripcion?: string;
 
   @IsNumber({}, { message: 'El precio debe ser un número' })
@@ -29,10 +32,12 @@ export class CrearProductoDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(50, { message: 'El tamaño no puede superar los 50 caracteres' })
   tamano?: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(500, { message: 'La URL de imagen no puede superar los 500 caracteres' })
   imagen_url?: string;
 
   /** Id de categoría; `null` permite crear el producto sin categoría. */

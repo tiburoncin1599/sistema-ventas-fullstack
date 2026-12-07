@@ -25,8 +25,15 @@ import {
 } from './detalle-pedido.entity';
 import { factorConversion } from './conversion-paquetes';
 import { Producto } from '../productos/producto.entity';
+import { Promocion } from '../promociones/promocion.entity';
 import { Usuario } from '../usuarios/usuario.entity';
 import { Deuda } from '../deudas/deuda.entity';
+import {
+  aplicarPagoACuotas,
+  crearCuotasDeDeuda,
+  reconciliarCuotas,
+  type CuotaEntrada,
+} from '../deudas/cuotas.helper';
 import { ConfirmarPagoSandboxDto } from './dto/confirmar-pago-sandbox.dto';
 import { InventarioService } from '../inventario/inventario.service';
 import { InventarioMovimientosService } from '../inventario-movimientos/inventario-movimientos.service';
@@ -251,6 +258,17 @@ export class PedidosService {
     }
     const porId = new Map(productos.map((p) => [p.id, p]));
 
+    // Promociones vigentes: el precio del pedido se recalcula en el servidor,
+    // nunca se confía en el precio que envía el cliente.
+    const ahora = new Date();
+    const promociones = (await manager.find(Promocion, {
+      where: { activo: true },
+    })).filter(
+      (p) =>
+        new Date(p.fecha_inicio).getTime() <= ahora.getTime() &&
+        new Date(p.fecha_fin).getTime() >= ahora.getTime(),
+    );
+
     return items.map((item) => {
       const producto = porId.get(item.producto_id)!;
       const presentacion =
@@ -263,15 +281,37 @@ export class PedidosService {
       }
       const esPaquete = presentacion === 'PAQUETE';
       const factor = esPaquete ? factorConversion(producto) : 1;
+      const descuento = this.descuentoAplicable(promociones, producto);
+      const precioBase = Number(producto.precio);
+      const precioUnitario =
+        descuento > 0
+          ? Math.round(precioBase * (1 - descuento / 100) * 100) / 100
+          : precioBase;
       return {
         producto_id: item.producto_id,
         cantidad: item.cantidad,
         tipo_presentacion: presentacion,
-        precio_unitario: Number(producto.precio),
+        precio_unitario: precioUnitario,
         factor_conversion: factor,
         unidades: item.cantidad * factor,
       };
     });
+  }
+
+  /** Mayor descuento vigente que aplica al producto (directo o por categoría). */
+  private descuentoAplicable(
+    promociones: Promocion[],
+    producto: Producto,
+  ): number {
+    return promociones.reduce((mayor, promo) => {
+      const aplica =
+        promo.alcance === 'PRODUCTO'
+          ? promo.producto_id === producto.id
+          : promo.categoria_id != null &&
+            promo.categoria_id === producto.categoria?.id;
+      if (!aplica) return mayor;
+      return Math.max(mayor, Number(promo.descuento_porcentaje) || 0);
+    }, 0);
   }
 
   /** Total de unidad de negocio: precio × unidades físicas. */
@@ -305,7 +345,7 @@ export class PedidosService {
 
     if (!deuda) {
       if (normalizarTipoPago(pedido.tipo_pago) === 'CREDITO') {
-        await manager.save(
+        const creada = await manager.save(
           manager.create(Deuda, {
             usuario_id: pedido.usuario_id,
             vendedor_id: pedido.procesado_por,
@@ -316,6 +356,9 @@ export class PedidosService {
             estado: 'pendiente',
           }),
         );
+        await crearCuotasDeDeuda(manager, creada.id, total, undefined, {
+          planPorDefecto: true,
+        });
       }
       return;
     }
@@ -329,6 +372,9 @@ export class PedidosService {
         ? { fecha_pago: new Date() }
         : {}),
     });
+
+    // Si el pedido cambió de monto, el plan de cuotas acompaña al nuevo total.
+    await reconciliarCuotas(manager, deuda.id, total);
   }
 
   /** Pedido bloqueado dentro de la transacción para mutaciones concurrentes. */
@@ -528,7 +574,10 @@ export class PedidosService {
     procesadoPor?: number,
     tipoPago?: string,
     montoPagado?: number,
+    cuotas?: CuotaEntrada[],
     auditor?: AuditorPedido,
+    latitudEntrega?: number,
+    longitudEntrega?: number,
   ) {
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
@@ -557,6 +606,8 @@ export class PedidosService {
         procesado_por: procesadoPor,
         total,
         direccion_entrega: direccion || '',
+        latitud_entrega: latitudEntrega ?? null,
+        longitud_entrega: longitudEntrega ?? null,
         notas: notas || '',
         estado: estadoFinal,
         tipo_pago: tipo ?? 'CONTADO',
@@ -590,7 +641,7 @@ export class PedidosService {
 
       // Paso (c): deuda por crédito o pago parcial, en la MISMA transacción.
       if (esCredito || (abono > 0 && abono < total)) {
-        await manager.save(
+        const deuda = await manager.save(
           manager.create(Deuda, {
             usuario_id: usuarioId,
             vendedor_id: procesadoPor,
@@ -602,6 +653,13 @@ export class PedidosService {
             ...(pagadoTotalmente ? { fecha_pago: new Date() } : {}),
           }),
         );
+
+        // Plan de pagos: cuotas con fecha y monto. La venta a crédito sin un
+        // plan explícito recibe un único vencimiento a 30 días.
+        await crearCuotasDeDeuda(manager, deuda.id, total, cuotas, {
+          planPorDefecto: esCredito,
+          pagadoInicial: abono,
+        });
       }
 
       // Paso (d): auditoría del usuario ejecutor, atómica con el resto.
@@ -743,8 +801,9 @@ export class PedidosService {
               ? { fecha_pago: ahora }
               : {}),
           });
+          await aplicarPagoACuotas(manager, deuda.id, abonoDeuda);
         } else if (!completo) {
-          await manager.save(
+          const deudaCreada = await manager.save(
             manager.create(Deuda, {
               usuario_id: pedido.usuario_id,
               vendedor_id: pedido.procesado_por,
@@ -755,6 +814,13 @@ export class PedidosService {
               estado: this.estadoDeuda(total, nuevoPagado),
               referencia_transaccion: referencia,
             }),
+          );
+          await crearCuotasDeDeuda(
+            manager,
+            deudaCreada.id,
+            total,
+            undefined,
+            { planPorDefecto: true, pagadoInicial: nuevoPagado },
           );
         }
 
@@ -1175,7 +1241,11 @@ export class PedidosService {
       cliente_telefono: cliente?.telefono?.trim() || null,
       cliente_email: cliente?.email?.trim() || null,
       cliente_ubicacion: cliente?.ubicacion?.trim() || null,
+      cliente_latitud: cliente?.latitud ?? null,
+      cliente_longitud: cliente?.longitud ?? null,
       direccion_entrega: pedido.direccion_entrega?.trim() || null,
+      latitud_entrega: pedido.latitud_entrega ?? null,
+      longitud_entrega: pedido.longitud_entrega ?? null,
       notas: pedido.notas?.trim() || null,
       tipo_pago: pedido.tipo_pago ?? 'CONTADO',
     };

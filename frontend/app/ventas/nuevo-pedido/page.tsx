@@ -32,6 +32,8 @@ import {
   CampoError,
   claseCampo,
 } from '@/components/ui/CampoError';
+import PlanCuotas from '@/components/cuotas/PlanCuotas';
+import { usePlanCuotas } from '@/lib/hooks/use-plan-cuotas';
 
 interface Cliente {
   id: number;
@@ -384,6 +386,11 @@ export default function VentasNuevoPedidoPage() {
     [lineas, productos],
   );
 
+  const planCuotas = usePlanCuotas(total, tipoPago === 'CREDITO');
+
+  /** Valida el plan de pagos antes de enviar una venta a crédito. */
+  const validarCuotas = () => planCuotas.validar();
+
   const visibles = useMemo(() => {
     const q = busqueda.trim().toLowerCase();
     return productos.filter(p => {
@@ -406,7 +413,9 @@ export default function VentasNuevoPedidoPage() {
   const guardar = async () => {
     // La validación corre ANTES de cargando/api.post/navegación: cualquier
     // problema deja mensajes rojos en el campo o en la línea correspondiente.
+    const errorPlan = validarCuotas();
     if (!validarTodo(formPedido(lineas))) return;
+    if (errorPlan) return;
 
     setGuardando(true);
     try {
@@ -422,6 +431,14 @@ export default function VentasNuevoPedidoPage() {
           precio:
             Number(productos.find(p => p.id === l.producto_id)?.precio) || 0,
         })),
+        ...(tipoPago === 'CREDITO'
+          ? {
+              cuotas: planCuotas.cuotas.map(cuota => ({
+                fecha_vencimiento: cuota.fecha_vencimiento,
+                monto: Number(cuota.monto),
+              })),
+            }
+          : {}),
       });
       const pedidoId = Number(res.data?.pedidoId ?? res.data?.id);
       if (Number.isFinite(pedidoId) && pedidoId > 0) {
@@ -438,6 +455,7 @@ export default function VentasNuevoPedidoPage() {
       setDireccion('');
       setNotas('');
       setStockMsg('');
+      planCuotas.reiniciar();
       reiniciar();
       await cargarDatos();
     } catch (err: unknown) {
@@ -897,6 +915,19 @@ export default function VentasNuevoPedidoPage() {
             </div>
             <CampoError mensaje={errores.tipoPago} />
           </fieldset>
+
+          {tipoPago === 'CREDITO' && (
+            <PlanCuotas
+              total={total}
+              cuotas={planCuotas.cuotas}
+              suma={planCuotas.suma}
+              diferencia={planCuotas.diferencia}
+              error={planCuotas.error}
+              onActualizar={planCuotas.actualizarCuota}
+              onAgregar={planCuotas.agregarCuota}
+              onQuitar={planCuotas.quitarCuota}
+            />
+          )}
 
           <div className="mt-5 flex items-end justify-between border-t border-prolimal-ink-900/10 pt-4 dark:border-prolimal-sand-100/10">
             <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-prolimal-ink-400 dark:text-prolimal-ink-300">Total</span>

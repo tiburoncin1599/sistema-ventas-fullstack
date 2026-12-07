@@ -79,6 +79,48 @@ export class DeudasController {
     );
   }
 
+  @Get('abonos/resumen')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin', 'inventario', 'ventas')
+  resumenAbonos(
+    @Req() req: Request,
+    @Query('desde') desde?: string,
+    @Query('hasta') hasta?: string,
+  ) {
+    const user = req.user as { id: number; rol: string };
+    const vendedorId =
+      normalizarRol(user.rol) === 'ventas' ? user.id : undefined;
+    return this.deudasService.resumenAbonos({
+      vendedorId,
+      desde: this.fechaDe(desde),
+      hasta: this.fechaDe(hasta),
+    });
+  }
+
+  @Get('abonos')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin', 'inventario', 'ventas')
+  listarAbonos(
+    @Req() req: Request,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('deuda_id') deudaId?: string,
+    @Query('desde') desde?: string,
+    @Query('hasta') hasta?: string,
+  ) {
+    const user = req.user as { id: number; rol: string };
+    const vendedorId =
+      normalizarRol(user.rol) === 'ventas' ? user.id : undefined;
+    return this.deudasService.listarAbonos({
+      deudaId: deudaId ? Number(deudaId) : undefined,
+      vendedorId,
+      desde: this.fechaDe(desde),
+      hasta: this.fechaDe(hasta),
+      page: Number(page) || 1,
+      limit: Number(limit) || 50,
+    });
+  }
+
   @Get('usuario/:id')
   @UseGuards(JwtAuthGuard)
   async findByUsuario(
@@ -126,14 +168,59 @@ export class DeudasController {
       body.monto,
       body.descripcion,
       vendedorId,
+      body.cuotas,
     );
   }
 
   @Put(':id/pagar')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('admin')
-  pagar(@Param('id') id: string, @Body() body: PagarDeudaDto) {
-    return this.deudasService.pagar(+id, body.monto);
+  pagar(
+    @Param('id') id: string,
+    @Body() body: PagarDeudaDto,
+    @Req() req: Request,
+  ) {
+    const user = req.user as { id: number; rol: string };
+    return this.deudasService.pagar(+id, body, user.id);
+  }
+
+  @Get(':id/abonos')
+  @UseGuards(JwtAuthGuard)
+  async abonosDeDeuda(
+    @Param('id') id: string,
+    @Req() req: { user?: { id: number; rol: string } },
+  ) {
+    const deuda = await this.deudasService.findOne(+id);
+    const user = req.user as { id: number; rol: string };
+    if (normalizarRol(user.rol) === 'cliente' && deuda.usuario_id !== user.id) {
+      throw new ForbiddenException('No tienes acceso a esta deuda');
+    }
+    if (normalizarRol(user.rol) === 'ventas' && deuda.vendedor_id !== user.id) {
+      throw new ForbiddenException('No tienes acceso a esta deuda');
+    }
+    return this.deudasService.listarAbonos({
+      deudaId: +id,
+      limit: 200,
+    });
+  }
+
+  /** Plan de pagos (cuotas) de una deuda concreta. */
+  @Get(':id/cuotas')
+  @UseGuards(JwtAuthGuard)
+  async cuotasDeDeuda(
+    @Param('id') id: string,
+    @Req() req: { user?: { id: number; rol: string } },
+  ) {
+    const deuda = await this.deudasService.findOne(+id);
+    const user = req.user as { id: number; rol: string };
+    const rol = normalizarRol(user.rol);
+    if (rol === 'cliente' && deuda.usuario_id !== user.id) {
+      throw new ForbiddenException('No tienes acceso a esta deuda');
+    }
+    if (rol === 'ventas' && deuda.vendedor_id !== user.id) {
+      throw new ForbiddenException('No tienes acceso a esta deuda');
+    }
+    return this.deudasService.cuotasDeDeuda(+id);
   }
 
   @Delete(':id')

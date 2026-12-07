@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { AlertCircle, ArrowUpRight, CheckCircle2, Package, Search, SlidersHorizontal, X } from 'lucide-react';
+import { AlertCircle, ArrowUpRight, BadgePercent, CheckCircle2, ChevronDown, Package, Search, SlidersHorizontal, X } from 'lucide-react';
 import ImagenProducto from '@/components/ImagenProducto';
 import { api, API_URL } from '@/lib/api';
 import {
@@ -14,6 +14,9 @@ import {
   categoriasParaFiltro,
 } from '@/lib/productos';
 import { formatCurrency } from '@/lib/utils';
+import { precioConPromocion } from '@/lib/promociones';
+import { usePromociones } from '@/components/tienda/PromocionesProvider';
+import BotonAvisoProducto from '@/components/tienda/BotonAvisoProducto';
 import { useCarrito } from '@/store/carrito';
 
 interface FiltrosIniciales {
@@ -31,6 +34,7 @@ function ProductosContent({ inicial }: { inicial: FiltrosIniciales }) {
   const [mensaje, setMensaje] = useState<{ id: number; texto: string } | null>(null);
   const [categoriaFiltro, setCategoriaFiltro] = useState(inicial.categoria);
   const { agregar } = useCarrito();
+  const { promociones } = usePromociones();
 
   useEffect(() => {
     let activo = true;
@@ -96,8 +100,10 @@ function ProductosContent({ inicial }: { inicial: FiltrosIniciales }) {
     typeof producto.stock === 'number' ? producto.stock : 0;
 
   const agregarRapido = (producto: ProductoCatalogo, cantidad: number, texto: string) => {
+    const { precio } = precioConPromocion(producto, promociones);
     agregar({
       ...producto,
+      precio,
       imagen_url: producto.imagen_url ?? undefined,
       cantidad,
       tipo_presentacion: 'UNIDAD',
@@ -134,9 +140,9 @@ function ProductosContent({ inicial }: { inicial: FiltrosIniciales }) {
       </section>
 
       <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8 lg:py-14">
-        <div className="prolimal-surface p-4 sm:p-5">
-          <div className="flex flex-col gap-4 md:flex-row md:items-center md:gap-6 lg:gap-8">
-            <div className="relative w-full md:w-64 lg:w-full lg:max-w-sm">
+        <div className="prolimal-surface p-3 sm:p-4">
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+            <div className="relative min-w-0 flex-1">
               <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-prolimal-ink-400" />
               <input
                 type="text"
@@ -151,45 +157,28 @@ function ProductosContent({ inicial }: { inicial: FiltrosIniciales }) {
                   type="button"
                   onClick={() => setBusqueda('')}
                   aria-label="Limpiar búsqueda"
-                  className="absolute right-3 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full text-prolimal-ink-400 transition-colors hover:bg-prolimal-sand-100 hover:text-prolimal-ink-700 dark:hover:bg-prolimal-ink-800 dark:hover:text-prolimal-sand-100"
+                  className="absolute right-2.5 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full text-prolimal-ink-400 transition-colors hover:bg-prolimal-sand-100 hover:text-prolimal-ink-700 dark:hover:bg-prolimal-ink-800 dark:hover:text-prolimal-sand-100"
                 >
                   <X className="h-4 w-4" />
                 </button>
               )}
             </div>
 
-            <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
-              <span className="flex shrink-0 items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.18em] text-prolimal-ink-400 dark:text-prolimal-ink-300">
-                <SlidersHorizontal className="h-3.5 w-3.5" />
-                Filtrar
-              </span>
-              <div
-                role="group"
+            <div className="relative shrink-0 sm:w-60 lg:w-64">
+              <SlidersHorizontal className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-prolimal-teal-600 dark:text-prolimal-teal-300" />
+              <select
+                value={categoriaFiltro}
+                onChange={e => seleccionarCategoria(e.target.value)}
                 aria-label="Filtrar productos por categoría"
-                className="scrollbar-hide -mx-1 -my-2 flex min-w-0 flex-1 snap-x snap-mandatory scroll-smooth items-center gap-2 overflow-x-auto px-1 py-2"
+                className="w-full cursor-pointer appearance-none rounded-full border border-prolimal-border bg-white py-3 pl-11 pr-10 text-sm font-semibold text-prolimal-ink-800 transition-colors focus:border-prolimal-teal-500 focus:outline-none focus:ring-4 focus:ring-prolimal-teal-500/15 dark:border-prolimal-ink-600 dark:bg-prolimal-ink-800 dark:text-prolimal-sand-50"
               >
-                {chips.map(cat => {
-                  const activo = categoriaFiltro === cat.valor;
-                  const esTodo = cat.valor === TODAS_CATEGORIAS;
-                  return (
-                    <button
-                      key={cat.valor}
-                      type="button"
-                      onClick={() => seleccionarCategoria(cat.valor)}
-                      aria-pressed={activo}
-                      className={`inline-flex min-h-11 snap-start shrink-0 items-center whitespace-nowrap rounded-full border px-4 py-2.5 text-[13px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-prolimal-teal-500 focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:min-h-10 sm:px-3.5 sm:py-2 ${
-                        activo
-                          ? 'border-prolimal-ink-900 bg-prolimal-ink-900 text-white shadow-sm dark:border-prolimal-teal-400 dark:bg-prolimal-teal-400 dark:text-prolimal-ink-900'
-                          : esTodo
-                            ? 'border-prolimal-teal-600/40 bg-prolimal-teal-50 text-prolimal-teal-800 hover:border-prolimal-teal-500 dark:border-prolimal-teal-400/30 dark:bg-prolimal-teal-900/20 dark:text-prolimal-teal-200'
-                            : 'border-prolimal-ink-900/10 bg-white/70 text-prolimal-ink-600 hover:border-prolimal-teal-500/50 hover:text-prolimal-teal-800 dark:border-prolimal-sand-100/10 dark:bg-prolimal-ink-800/50 dark:text-prolimal-ink-200 dark:hover:text-prolimal-teal-300'
-                      }`}
-                    >
-                      {cat.etiqueta}
-                    </button>
-                  );
-                })}
-              </div>
+                {chips.map(cat => (
+                  <option key={cat.valor} value={cat.valor}>
+                    {cat.etiqueta}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-prolimal-ink-400 dark:text-prolimal-ink-300" />
             </div>
           </div>
         </div>
@@ -242,6 +231,7 @@ function ProductosContent({ inicial }: { inicial: FiltrosIniciales }) {
           <div className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {filtrados.map(producto => {
               const stock = stockDe(producto);
+              const { precio, descuento } = precioConPromocion(producto, promociones);
               return (
                 <article
                   key={producto.id}
@@ -261,6 +251,12 @@ function ProductosContent({ inicial }: { inicial: FiltrosIniciales }) {
                     {producto.categoria && (
                       <span className="absolute left-3 top-3 max-w-[55%] truncate rounded-full bg-white/90 px-3 py-1.5 text-[9px] font-bold uppercase tracking-[0.16em] text-prolimal-ink-500 shadow-sm backdrop-blur dark:bg-prolimal-ink-900/80 dark:text-prolimal-sand-100 sm:max-w-[70%]">
                         {producto.categoria.nombre}
+                      </span>
+                    )}
+                    {descuento > 0 && stock !== 0 && (
+                      <span className="absolute left-3 bottom-3 inline-flex items-center gap-1 rounded-full bg-prolimal-coral-500 px-3 py-1.5 text-[9px] font-bold uppercase tracking-[0.1em] text-white shadow-sm">
+                        <BadgePercent className="h-3 w-3" />
+                        -{Number(descuento.toFixed(2))}%
                       </span>
                     )}
                     {stock === 0 && (
@@ -296,9 +292,21 @@ function ProductosContent({ inicial }: { inicial: FiltrosIniciales }) {
                       )}
                     </div>
 
-                    <p className="mt-4 text-xl font-extrabold tracking-[-0.04em] text-prolimal-ink-900 dark:text-prolimal-sand-50">
-                      {formatCurrency(producto.precio)}
-                    </p>
+                    <div className="mt-4">
+                      {descuento > 0 && (
+                        <p className="text-[11px] font-semibold text-prolimal-ink-400 line-through dark:text-prolimal-ink-300">
+                          {formatCurrency(producto.precio)}
+                        </p>
+                      )}
+                      <p className="text-xl font-extrabold tracking-[-0.04em] text-prolimal-ink-900 dark:text-prolimal-sand-50">
+                        {formatCurrency(precio)}
+                      </p>
+                      {descuento > 0 && (
+                        <p className="mt-0.5 text-[10px] font-bold uppercase tracking-[0.1em] text-prolimal-coral-600 dark:text-prolimal-coral-300">
+                          Precio con promoción
+                        </p>
+                      )}
+                    </div>
 
                     <div className="mt-4 space-y-2">
                       <div className="flex gap-2">
@@ -322,6 +330,13 @@ function ProductosContent({ inicial }: { inicial: FiltrosIniciales }) {
                       >
                         + Docena
                       </button>
+                      {stock === 0 && (
+                        <BotonAvisoProducto
+                          productoId={producto.id}
+                          nombre={producto.nombre}
+                          texto="Avisar que lo busco"
+                        />
+                      )}
                       {mensaje?.id === producto.id && (
                         <div className="flex items-center justify-center gap-1.5 pt-1 text-[11px] font-bold text-prolimal-teal-700 dark:text-prolimal-teal-300">
                           <CheckCircle2 className="h-3.5 w-3.5" />

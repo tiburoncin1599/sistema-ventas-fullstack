@@ -1,8 +1,8 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { api } from '@/lib/api';
-import { Save, Edit, Settings, X } from 'lucide-react';
+import { API_URL, api } from '@/lib/api';
+import { Save, Edit, Settings, Trash2, Upload, X } from 'lucide-react';
 import { useValidacionFormulario } from '@/lib/hooks/use-validacion-formulario';
 import { AvisoErrorFormulario, CampoError, claseCampo } from '@/components/ui/CampoError';
 import { email, mensajeGeneral, numeroMinimo, requerido } from '@/lib/validacion';
@@ -55,6 +55,9 @@ export default function ConfiguracionPage() {
   });
   const [cargando, setCargando] = useState(true);
   const [editando, setEditando] = useState(false);
+  const qrRef = useRef<HTMLInputElement>(null);
+  const [subiendoQr, setSubiendoQr] = useState(false);
+  const [errorQr, setErrorQr] = useState('');
 
   const validar = (form: Configuracion) => ({
     nombre_empresa: requerido(form.nombre_empresa, 'El nombre de la empresa es obligatorio'),
@@ -113,6 +116,50 @@ export default function ConfiguracionPage() {
       setErrorGeneral(mensajeGeneral(err, 'No se pudo guardar la configuración.'));
     }
   };
+
+  const subirQr = async (archivo?: File | null) => {
+    if (!archivo) return;
+    setSubiendoQr(true);
+    setErrorQr('');
+    try {
+      const fd = new FormData();
+      fd.append('qr', archivo);
+      const { data } = await api.post<{ qr_bancario_url: string }>(
+        '/configuracion/qr',
+        fd,
+      );
+      setConfig((m) => ({ ...m, qr_bancario_url: data.qr_bancario_url }));
+    } catch (err: unknown) {
+      setErrorQr(
+        mensajeGeneral(err, 'No se pudo subir la imagen del QR. Intentá de nuevo.'),
+      );
+    } finally {
+      setSubiendoQr(false);
+      if (qrRef.current) qrRef.current.value = '';
+    }
+  };
+
+  const quitarQr = async () => {
+    setSubiendoQr(true);
+    setErrorQr('');
+    try {
+      await api.put('/configuracion', { qr_bancario_url: '' });
+      setConfig((m) => ({ ...m, qr_bancario_url: '' }));
+    } catch (err: unknown) {
+      setErrorQr(
+        mensajeGeneral(err, 'No se pudo quitar el QR del negocio. Intentá de nuevo.'),
+      );
+    } finally {
+      setSubiendoQr(false);
+    }
+  };
+
+  const qrGuardado = (config.qr_bancario_url || '').trim();
+  const qrPreview = qrGuardado
+    ? /^https?:\/\//i.test(qrGuardado)
+      ? qrGuardado
+      : `${API_URL}${qrGuardado}`
+    : '';
 
   return (
     <main className="prolimal-page mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:py-12">
@@ -250,14 +297,66 @@ export default function ConfiguracionPage() {
           <div className="space-y-4">
             <div>
               <label className="block text-[10px] font-bold uppercase tracking-[0.16em] text-prolimal-ink-400 dark:text-prolimal-ink-300 mb-2">
-                QR bancario
+                QR propio del negocio
               </label>
-              <input
-                value={config.qr_bancario_url || ''}
-                onChange={e => setConfig(m => ({ ...m, qr_bancario_url: e.target.value }))}
-                className="prolimal-input"
-                placeholder="URL del QR bancario"
-              />
+              <div className="rounded-2xl border border-dashed border-prolimal-ink-900/15 p-4 dark:border-prolimal-sand-100/15">
+                {qrPreview ? (
+                  <div className="flex items-center gap-4">
+                    <img
+                      src={qrPreview}
+                      alt="QR de pago del negocio"
+                      className="h-24 w-24 shrink-0 rounded-xl bg-white object-contain p-1"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-prolimal-ink-900 dark:text-prolimal-sand-50">
+                        QR cargado
+                      </p>
+                      <p className="mt-1 truncate text-[11px] font-medium text-prolimal-ink-400 dark:text-prolimal-ink-300">
+                        {qrGuardado}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => void quitarQr()}
+                        disabled={subiendoQr}
+                        className="mt-2 inline-flex items-center gap-1.5 text-xs font-bold text-prolimal-red-700 underline-offset-4 hover:underline disabled:opacity-50 dark:text-prolimal-red-300"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Quitar QR
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-xs font-medium leading-relaxed text-prolimal-ink-500 dark:text-prolimal-ink-200">
+                    Aún no cargaste el QR del negocio. Mientras tanto, el checkout
+                    usa el QR de prueba generado automáticamente.
+                  </p>
+                )}
+                <label className="mt-3 flex cursor-pointer items-center justify-center gap-2 rounded-full bg-prolimal-teal-700 px-4 py-2.5 text-xs font-extrabold text-white transition-colors hover:bg-prolimal-teal-800 dark:bg-prolimal-teal-400 dark:text-prolimal-ink-900 dark:hover:bg-prolimal-teal-300">
+                  <Upload className="h-4 w-4" />
+                  {subiendoQr
+                    ? 'Subiendo…'
+                    : qrPreview
+                      ? 'Reemplazar imagen'
+                      : 'Subir imagen del QR'}
+                  <input
+                    ref={qrRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    disabled={subiendoQr}
+                    onChange={(e) => void subirQr(e.target.files?.[0])}
+                    className="sr-only"
+                  />
+                </label>
+                {errorQr && (
+                  <p className="mt-2 text-[11px] font-semibold text-prolimal-red-700 dark:text-prolimal-red-300">
+                    {errorQr}
+                  </p>
+                )}
+              </div>
+              <p className="mt-2 text-[11px] font-medium leading-relaxed text-prolimal-ink-400 dark:text-prolimal-ink-300">
+                Se muestra en el checkout y en los cobros con QR. Formatos JPG,
+                PNG, WEBP o GIF de hasta 5 MB.
+              </p>
             </div>
             <div>
               <label className="block text-[10px] font-bold uppercase tracking-[0.16em] text-prolimal-ink-400 dark:text-prolimal-ink-300 mb-2">

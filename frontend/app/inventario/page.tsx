@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { api } from '@/lib/api';
 import type { Categoria } from '@/lib/productos';
 import { useValidacionFormulario } from '@/lib/hooks/use-validacion-formulario';
@@ -13,7 +14,7 @@ import {
   type ErroresFormulario,
 } from '@/lib/validacion';
 import { AvisoErrorFormulario, CampoError, claseCampo } from '@/components/ui/CampoError';
-import { Minus, AlertCircle, CheckCircle, Search } from 'lucide-react';
+import { Minus, AlertCircle, CheckCircle, Search, PackagePlus } from 'lucide-react';
 
 interface FilaInventario {
   id: number;
@@ -204,13 +205,20 @@ export default function InventarioPage() {
 
   return (
     <main className="prolimal-page mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:py-12">
-      <div className="mb-6 flex flex-col sm:flex-row gap-4">
+      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center">
         <h1 className="prolimal-display text-2xl tracking-[-0.04em] text-prolimal-ink-900 dark:text-prolimal-sand-50">
           Inventario
         </h1>
         <p className="text-sm font-medium text-prolimal-ink-500 dark:text-prolimal-ink-200">
           Control de existencias y movimientos de stock
         </p>
+        <Link
+          href="/admin/reabastecimiento"
+          className="inline-flex w-fit items-center gap-2 rounded-full bg-prolimal-teal-700 px-4 py-2 text-[10px] font-bold uppercase tracking-[0.14em] text-white transition-colors hover:bg-prolimal-ink-900 dark:bg-prolimal-teal-400 dark:text-prolimal-ink-900 sm:ml-auto"
+        >
+          <PackagePlus className="h-3.5 w-3.5" />
+          Reabastecimiento
+        </Link>
       </div>
 
       <div className="relative mb-6">

@@ -20,6 +20,7 @@ import {
   Link2,
   MessageCircle,
   Package,
+  PackageSearch,
   Receipt,
   RefreshCw,
   Search,
@@ -67,11 +68,23 @@ interface UltimoIngreso {
   tipo: string;
 }
 
+interface SolicitudPendiente {
+  id: number;
+  producto_id: number;
+  producto: string;
+  nombre_contacto: string | null;
+  telefono_contacto: string | null;
+  email_contacto: string | null;
+  cantidad: number | string;
+  creado_en: string;
+}
+
 interface Alertas {
   stockBajo: StockBajo[];
   pedidosRecientes: PedidoReciente[];
   deudasPendientes: DeudaPendiente[];
   ultimosIngresos: UltimoIngreso[];
+  solicitudesPendientes?: SolicitudPendiente[];
   total: number;
 }
 
@@ -107,6 +120,7 @@ const ALERTAS_VACIAS: Alertas = {
   pedidosRecientes: [],
   deudasPendientes: [],
   ultimosIngresos: [],
+  solicitudesPendientes: [],
   total: 0,
 };
 
@@ -545,6 +559,35 @@ export default function NotificacionesPage() {
           {!cargandoAlertas && alertas.stockBajo.length === 0 && (
             <p className="px-5 py-6 text-center text-sm font-medium text-prolimal-ink-400 dark:text-prolimal-ink-300">
               Todos los productos están por encima de su mínimo.
+            </p>
+          )}
+        </GrupoAvisos>
+
+        <GrupoAvisos
+          titulo="Clientes buscando productos"
+          detalle="Avisos de productos agotados que los clientes quieren comprar."
+          Icono={PackageSearch}
+          cantidad={alertas.solicitudesPendientes?.length ?? 0}
+          tono="coral"
+          href="/admin/reabastecimiento"
+          textoEnlace="Generar reposición"
+        >
+          {(alertas.solicitudesPendientes ?? []).map((solicitud) => (
+            <FilaAviso
+              key={solicitud.id}
+              titulo={solicitud.producto}
+              detalle={`${solicitud.nombre_contacto || 'Cliente sin nombre'}${
+                solicitud.telefono_contacto
+                  ? ` · ${solicitud.telefono_contacto}`
+                  : ''
+              } · ${numero(solicitud.cantidad)} uds. · ${formatearFecha(solicitud.creado_en)}`}
+              badge="Buscado"
+              tono="coral"
+            />
+          ))}
+          {!cargandoAlertas && (alertas.solicitudesPendientes?.length ?? 0) === 0 && (
+            <p className="px-5 py-6 text-center text-sm font-medium text-prolimal-ink-400 dark:text-prolimal-ink-300">
+              No hay clientes esperando productos agotados.
             </p>
           )}
         </GrupoAvisos>

@@ -3,17 +3,22 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import {
+  Activity,
   AlertTriangle,
   ArrowLeftRight,
   ArrowUpRight,
+  BadgePercent,
   BarChart3,
   BellRing,
   Boxes,
   ClipboardList,
+  CreditCard,
   List,
   MapPin,
   Package,
+  PackagePlus,
   Store,
+  UserCheck,
   UserCog,
   Users,
   Wallet,
@@ -21,6 +26,7 @@ import {
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { api } from '@/lib/api';
+import { formatCurrency } from '@/lib/utils';
 import { esRol, etiquetaRol, normalizarRol } from '@/lib/roles';
 
 interface UsuarioAdmin {
@@ -66,17 +72,22 @@ function obtenerUsuarioServidor() {
 const seccionesAdmin: SeccionAdmin[] = [
   { href: '/admin/productos', titulo: 'Productos', desc: 'Crear, editar y desactivar productos del catálogo', roles: ['admin', 'inventario'], Icono: Package },
   { href: '/admin/inventario', titulo: 'Inventario', desc: 'Controlar stock y cantidades mínimas', roles: ['admin', 'inventario'], Icono: Boxes },
+  { href: '/admin/reabastecimiento', titulo: 'Reabastecimiento', desc: 'Solicitudes de reposición, prioridades y recepción de stock', roles: ['admin', 'inventario'], Icono: PackagePlus },
+  { href: '/admin/promociones', titulo: 'Promociones', desc: 'Descuentos por producto o categoría, vigencia y banners', roles: ['admin'], Icono: BadgePercent },
   { href: '/admin/kardex', titulo: 'Kardex', desc: 'Entradas, salidas y saldos de inventario', roles: ['admin', 'inventario'], Icono: ArrowLeftRight },
   { href: '/admin/notificaciones', titulo: 'Notificaciones', desc: 'Avisos activos e historial de envíos', roles: ['admin', 'inventario', 'ventas'], Icono: BellRing },
   { href: '/admin/pedidos', titulo: 'Pedidos', desc: 'Administrar pedidos de clientes', roles: ['admin', 'inventario'], Icono: ClipboardList },
   { href: '/admin/listado-pedidos', titulo: 'Listado de pedidos', desc: 'Ver fecha, monto y estado de todos los pedidos', roles: ['admin', 'inventario'], Icono: List },
   { href: '/admin/ubicaciones', titulo: 'Ubicaciones', desc: 'Seguimiento de vendedores en el mapa', roles: ['admin', 'inventario'], Icono: MapPin },
+  { href: '/admin/mapa-clientes', titulo: 'Clientes por distrito', desc: 'Mapa de ventas por zona y detalle de clientes con pedidos semanales y mensuales', roles: ['admin'], Icono: MapPin },
+  { href: '/admin/asignaciones', titulo: 'Asignaciones', desc: 'Registro de pedidos asignados a cada vendedor', roles: ['admin'], Icono: UserCheck },
   { href: '/admin/clientes', titulo: 'Clientes', desc: 'Registrar y administrar clientes', roles: ['admin'], Icono: Users },
   { href: '/admin/usuarios', titulo: 'Usuarios', desc: 'Gestionar empleados y asignar roles', roles: ['admin'], Icono: UserCog },
   { href: '/admin/ventas', titulo: 'Ventas', desc: 'Ventas y comprobantes del equipo', roles: ['admin', 'inventario', 'ventas'], Icono: Store },
   { href: '/admin/deudas', titulo: 'Deudas', desc: 'Deudas del personal y generación de facturas', roles: ['admin', 'inventario', 'ventas'], Icono: Wallet },
   { href: '/admin/reportes', titulo: 'Reportes', desc: 'Ventas, ganancias e inventario con exportación', roles: ['admin'], Icono: BarChart3 },
   { href: '/admin/rendimiento', titulo: 'Rendimiento', desc: 'Gráficas semanales y mensuales de ventas por vendedor', roles: ['admin'], Icono: BarChart3 },
+  { href: '/admin/monitoreo', titulo: 'Monitoreo', desc: 'Actividad de usuarios, páginas visitadas y horarios de uso', roles: ['admin'], Icono: Activity },
 ];
 
 export default function AdminDashboard() {
@@ -93,6 +104,7 @@ export default function AdminDashboard() {
     pedidos: 0,
     alertas: 0,
     usuarios: 0,
+    credito: 0,
   });
   const [errorConexion, setErrorConexion] = useState(false);
 
@@ -100,31 +112,47 @@ export default function AdminDashboard() {
     if (!rol) return;
 
     let activo = true;
-    const peticiones = [
-      api.get<unknown[]>('/productos'),
-      api.get<unknown[]>('/pedidos'),
-    ];
-    if (esRol(rol, 'admin', 'inventario')) {
-      peticiones.push(api.get<unknown[]>('/inventario/alertas'));
-    }
-    if (esRol(rol, 'admin')) {
-      peticiones.push(api.get<unknown[]>('/usuarios'));
-    }
+    const cargar = async () => {
+      try {
+        const [productos, pedidos] = await Promise.all([
+          api.get<unknown[]>('/productos'),
+          api.get<unknown[]>('/pedidos'),
+        ]);
 
-    Promise.all(peticiones)
-      .then(([productos, pedidos, alertas, usuarios]) => {
+        let alertas = 0;
+        let usuarios = 0;
+        let credito = 0;
+
+        if (esRol(rol, 'admin', 'inventario')) {
+          const res = await api.get<unknown[]>('/inventario/alertas');
+          alertas = res.data.length;
+        }
+        if (esRol(rol, 'admin')) {
+          const res = await api.get<unknown[]>('/usuarios');
+          usuarios = res.data.length;
+        }
+        if (esRol(rol, 'admin', 'inventario', 'ventas')) {
+          const res = await api.get<{ total_pendiente?: number }>(
+            '/deudas/resumen',
+          );
+          credito = Number(res.data?.total_pendiente) || 0;
+        }
+
         if (!activo) return;
         setStats({
           productos: productos.data.length,
           pedidos: pedidos.data.length,
-          alertas: alertas ? alertas.data.length : 0,
-          usuarios: usuarios ? usuarios.data.length : 0,
+          alertas,
+          usuarios,
+          credito,
         });
         setErrorConexion(false);
-      })
-      .catch(() => {
+      } catch {
         if (activo) setErrorConexion(true);
-      });
+      }
+    };
+
+    void cargar();
 
     return () => {
       activo = false;
@@ -132,10 +160,11 @@ export default function AdminDashboard() {
   }, [rol]);
 
   const tarjetas = [
-    { label: 'Productos activos', value: stats.productos, Icono: Package, tono: 'teal' },
-    { label: 'Pedidos totales', value: stats.pedidos, Icono: ClipboardList, tono: 'sand' },
-    { label: 'Alertas de stock', value: stats.alertas, Icono: AlertTriangle, tono: 'coral' },
-    ...(esAdmin ? [{ label: 'Usuarios registrados', value: stats.usuarios, Icono: Users, tono: 'ink' }] : []),
+    { label: 'Productos activos', value: String(stats.productos), Icono: Package, tono: 'teal' },
+    { label: 'Pedidos totales', value: String(stats.pedidos), Icono: ClipboardList, tono: 'sand' },
+    { label: 'Alertas de stock', value: String(stats.alertas), Icono: AlertTriangle, tono: 'coral' },
+    { label: 'Dinero en crédito', value: formatCurrency(stats.credito), Icono: CreditCard, tono: 'coral' },
+    ...(esAdmin ? [{ label: 'Usuarios registrados', value: String(stats.usuarios), Icono: Users, tono: 'ink' }] : []),
   ];
 
   return (

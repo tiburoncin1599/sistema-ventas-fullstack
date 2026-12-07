@@ -4,7 +4,11 @@ import {
   IsNotEmpty,
   MinLength,
   Length,
+  IsOptional,
+  IsLatitude,
+  IsLongitude,
 } from 'class-validator';
+import { Type } from 'class-transformer';
 
 export class RegistroDto {
   @IsString({ message: 'El nombre es obligatorio' })
@@ -29,4 +33,14 @@ export class RegistroDto {
     message: 'La ubicación es obligatoria y no puede superar los 255 caracteres',
   })
   ubicacion!: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsLatitude({ message: 'La latitud no es válida' })
+  latitud?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsLongitude({ message: 'La longitud no es válida' })
+  longitud?: number;
 }

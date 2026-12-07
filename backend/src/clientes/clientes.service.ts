@@ -37,6 +37,9 @@ export class ClientesService {
     telefono: string;
     carnet?: string;
     ubicacion: string;
+    distrito?: string;
+    latitud?: number;
+    longitud?: number;
   }) {
     const email = data.email.trim().toLowerCase();
     const existe = await this.usuariosRepo.findOne({
@@ -55,6 +58,9 @@ export class ClientesService {
       telefono: data.telefono.trim(),
       carnet: (data.carnet || '').trim(),
       ubicacion: data.ubicacion.trim(),
+      distrito: (data.distrito || '').trim() || undefined,
+      latitud: data.latitud,
+      longitud: data.longitud,
       password_hash: hash,
       rol: 'cliente',
     });

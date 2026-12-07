@@ -14,32 +14,8 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import { ROLES, normalizarRol } from '../auth/roles.constant';
-import { instalarMarcaAgua } from '../common/pdf-watermark';
-
-/** Columnas monetarias que deben llevar el prefijo `Bs` en el PDF. */
-const COLUMNAS_MONTO = new Set([
-  'total_vendido',
-  'total_ingresos',
-  'total_gastado',
-  'ingresos',
-  'costo',
-  'utilidad',
-  'utilidad_bruta',
-  'ganancia',
-  'ticket_promedio',
-  'promedio_ticket',
-  'total',
-  'monto',
-]);
-
-function textoCelda(columna: string, valor: unknown): string {
-  const texto = valor == null ? '' : String(valor);
-  if (!COLUMNAS_MONTO.has(columna) || !texto) return texto;
-  const numero = Number(valor);
-  return Number.isFinite(numero) && !texto.trim().startsWith('Bs')
-    ? `Bs${numero.toFixed(2)}`
-    : texto;
-}
+import { ConfiguracionService } from '../configuracion/configuracion.service';
+import { generarPdfReporte } from './reporte-pdf';
 
 // La nomenclatura real del sistema es `admin` / `ventas`
 // (equivalente a ADMIN / VENDEDOR en la documentación de tesis).
@@ -47,7 +23,10 @@ function textoCelda(columna: string, valor: unknown): string {
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles('admin', 'ventas')
 export class ReportesController {
-  constructor(private readonly reportesService: ReportesService) {}
+  constructor(
+    private readonly reportesService: ReportesService,
+    private readonly configuracionService: ConfiguracionService,
+  ) {}
 
   /**
    * Un usuario con rol `ventas` nunca puede consultar las ventas de otro:
@@ -145,6 +124,26 @@ export class ReportesController {
     return this.reportesService.clientesFrecuentes(vendedorId);
   }
 
+  @Get('ventas-por-distrito')
+  ventasPorDistrito(@Req() req: Request, @Query() filtros: FiltroReportesDto) {
+    return this.reportesService.ventasPorDistrito(this.filtrosDe(req, filtros));
+  }
+
+  @Get('clientes-por-distrito')
+  clientesPorDistrito(
+    @Req() req: Request,
+    @Query() filtros: FiltroReportesDto,
+  ) {
+    return this.reportesService.clientesPorDistrito(
+      this.filtrosDe(req, filtros),
+    );
+  }
+
+  @Get('asignaciones')
+  asignaciones(@Req() req: Request, @Query() filtros: FiltroReportesDto) {
+    return this.reportesService.asignaciones(this.filtrosDe(req, filtros));
+  }
+
   @Get('exportar/csv')
   async exportarCSV(
     @Req() req: Request,
@@ -223,46 +222,20 @@ export class ReportesController {
         titulo = 'Reporte';
     }
 
-    const PDFDocument = (await import('pdfkit')).default;
-    const doc = new PDFDocument({ margin: 30, size: 'A4' });
+    const configuracion = await this.configuracionService.obtener();
+    const pdf = await generarPdfReporte({
+      data,
+      titulo,
+      desde: f.fechaInicio,
+      hasta: f.fechaFin,
+      configuracion,
+    });
+
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${tipo}-${Date.now()}.pdf"`);
-    doc.pipe(res);
-
-    instalarMarcaAgua(doc);
-
-    doc.fontSize(18).text(titulo, { align: 'center' });
-    doc.moveDown();
-    doc.fontSize(10).text(`Generado: ${new Date().toLocaleDateString()}`, { align: 'right' });
-    doc.moveDown();
-
-    if (data.length > 0) {
-      const headers = Object.keys(data[0]);
-      const tableTop = doc.y;
-      const colWidth = Math.min(120, (doc.page.width - 60) / headers.length);
-
-      doc.fontSize(8).font('Helvetica-Bold');
-      headers.forEach((h, i) => {
-        doc.text(h, 30 + i * colWidth, tableTop, { width: colWidth, align: 'left' });
-      });
-      doc.moveDown();
-
-      doc.font('Helvetica').fontSize(7);
-      data.forEach((row, rowIdx) => {
-        const yFila = doc.y;
-        if (yFila > doc.page.height - 50) {
-          doc.addPage();
-        }
-        headers.forEach((h, i) => {
-          doc.text(textoCelda(h, row[h]), 30 + i * colWidth, yFila, {
-            width: colWidth,
-            align: 'left',
-          });
-        });
-        if (rowIdx < data.length - 1) doc.moveDown(0.3);
-      });
-    }
-
-    doc.end();
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${tipo}-${Date.now()}.pdf"`,
+    );
+    res.send(pdf);
   }
 }

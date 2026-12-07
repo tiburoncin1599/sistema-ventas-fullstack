@@ -27,6 +27,15 @@ interface Deuda {
   fecha_pago: string | null;
   usuario: { nombre: string; email: string; carnet: string };
   vendedor?: { id: number; nombre: string } | null;
+  cuotas?: CuotaDeuda[];
+}
+
+interface CuotaDeuda {
+  id: number;
+  numero: number;
+  fecha_vencimiento: string;
+  monto: number;
+  monto_pagado: number;
 }
 
 interface Usuario {
@@ -45,10 +54,36 @@ interface FormDeuda {
 
 interface FormPago {
   monto: string;
+  metodo_pago: string;
+  referencia: string;
+  notas: string;
+}
+
+interface Abono {
+  id: number;
+  deuda_id: number;
+  monto: number;
+  metodo_pago: string;
+  referencia: string | null;
+  notas: string | null;
+  creado_en: string;
+  deuda?: { id: number; usuario?: { nombre: string } | null } | null;
+  registrado_por?: { id: number; nombre: string } | null;
+}
+
+interface ResumenAbonos {
+  cantidad: number;
+  total: number;
+  por_metodo: Array<{ metodo_pago: string; cantidad: number; total: number }>;
 }
 
 const DEUDA_INICIAL: FormDeuda = { usuarioId: 0, vendedorId: 0, monto: '', descripcion: '' };
-const PAGO_INICIAL: FormPago = { monto: '' };
+const PAGO_INICIAL: FormPago = {
+  monto: '',
+  metodo_pago: 'EFECTIVO',
+  referencia: '',
+  notas: '',
+};
 
 const CAMPOS_DEUDA: Array<keyof FormDeuda | '_general'> = [
   'usuarioId',
@@ -89,14 +124,47 @@ function validarDeuda(form: FormDeuda): ErroresFormulario<FormDeuda> {
 }
 
 /** Espejo del `PagarDeudaDto`: monto ≥ 0.01. */
+function fechaHora(valor: string) {
+  const fecha = new Date(valor);
+  if (Number.isNaN(fecha.getTime())) return valor;
+  return fecha.toLocaleString('es-BO', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
+}
+
+/** Fecha de vencimiento (YYYY-MM-DD) sin desfase de zona horaria. */
+function fechaCuota(valor: string) {
+  const fecha = new Date(`${String(valor).slice(0, 10)}T00:00:00`);
+  if (Number.isNaN(fecha.getTime())) return String(valor);
+  return fecha.toLocaleDateString('es-BO', {
+    day: '2-digit',
+    month: '2-digit',
+    year: '2-digit',
+  });
+}
+
+function saldoCuota(cuota: CuotaDeuda) {
+  return Math.max(0, Number(cuota.monto) - Number(cuota.monto_pagado));
+}
+
+function estadoCuota(cuota: CuotaDeuda): 'pagada' | 'parcial' | 'pendiente' {
+  const saldo = saldoCuota(cuota);
+  if (saldo <= 0.009) return 'pagada';
+  return Number(cuota.monto_pagado) > 0 ? 'parcial' : 'pendiente';
+}
+
 function validarPago(form: FormPago): ErroresFormulario<FormPago> {
   const errores: ErroresFormulario<FormPago> = {};
   const monto = primero(
     requerido(form.monto, 'Ingresá el monto a pagar'),
     numero(form.monto, 'Ingresá un monto válido'),
     numeroMinimo(form.monto, 0.01, 'El monto a pagar debe ser mayor a 0'),
-  );
-  if (monto) errores.monto = monto;
+  );  if (monto) errores.monto = monto;
   return errores;
 }
 
@@ -118,6 +186,12 @@ export default function AdminDeudas() {
 
   const [showPagar, setShowPagar] = useState<Deuda | null>(null);
   const [formPago, setFormPago] = useState<FormPago>(PAGO_INICIAL);
+  const [abonos, setAbonos] = useState<Abono[]>([]);
+  const [resumenAbonos, setResumenAbonos] = useState<ResumenAbonos>({
+    cantidad: 0,
+    total: 0,
+    por_metodo: [],
+  });
 
   const {
     errores: erroresDeuda,
@@ -172,6 +246,19 @@ export default function AdminDeudas() {
     setDeudas(deudasRes.data);
     setResumen(r.data);
     try {
+      const [abonosRes, resumenAbonosRes] = await Promise.all([
+        api.get('/deudas/abonos', { params: { ...params, limit: 200 } }),
+        api.get('/deudas/abonos/resumen', { params }),
+      ]);
+      setAbonos(Array.isArray(abonosRes.data?.data) ? abonosRes.data.data : []);
+      setResumenAbonos(
+        resumenAbonosRes.data ?? { cantidad: 0, total: 0, por_metodo: [] },
+      );
+    } catch {
+      setAbonos([]);
+      setResumenAbonos({ cantidad: 0, total: 0, por_metodo: [] });
+    }
+    try {
       const u = await api.get('/usuarios');
       setUsuarios(u.data.filter((usr: Usuario) => usr.rol === 'admin' || usr.rol === 'ventas' || usr.rol === 'inventario'));
     } catch {} // solo admin puede listar usuarios
@@ -209,7 +296,12 @@ export default function AdminDeudas() {
     if (!showPagar) return;
     if (!validarTodoPago(formPago)) return;
     try {
-      await api.put(`/deudas/${showPagar.id}/pagar`, { monto: Number(formPago.monto) });
+      await api.put(`/deudas/${showPagar.id}/pagar`, {
+        monto: Number(formPago.monto),
+        metodo_pago: formPago.metodo_pago,
+        referencia: formPago.referencia.trim() || undefined,
+        notas: formPago.notas.trim() || undefined,
+      });
       setShowPagar(null);
       reiniciarPago();
       setFormPago(PAGO_INICIAL);
@@ -349,6 +441,94 @@ export default function AdminDeudas() {
         </div>
       )}
 
+      <details
+        className="mb-8 overflow-hidden rounded-[2rem] border border-prolimal-ink-900/10 bg-card shadow-[0_24px_60px_-46px_rgba(11,37,32,0.45)] dark:border-prolimal-sand-100/10 dark:bg-card-dark"
+        open
+      >
+        <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-3 px-6 py-4 transition-colors hover:bg-prolimal-sand-100/50 dark:hover:bg-prolimal-ink-800/50">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-prolimal-ink-400 dark:text-prolimal-ink-300">
+              Cobranzas · {desde || hasta ? 'rango filtrado' : 'historial completo'}
+            </p>
+            <h3 className="mt-1 text-lg font-extrabold text-prolimal-ink-900 dark:text-prolimal-sand-50">
+              Abonos por fecha y monto
+            </h3>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded-full bg-prolimal-teal-100 px-3 py-1.5 text-xs font-extrabold text-prolimal-teal-800 dark:bg-prolimal-teal-900/30 dark:text-prolimal-teal-200">
+              {formatCurrency(resumenAbonos.total)} cobrados
+            </span>
+            <span className="rounded-full bg-prolimal-sand-200 px-3 py-1.5 text-xs font-bold text-prolimal-sand-800 dark:bg-prolimal-ink-700 dark:text-prolimal-sand-100">
+              {resumenAbonos.cantidad} {resumenAbonos.cantidad === 1 ? 'abono' : 'abonos'}
+            </span>
+          </div>
+        </summary>
+
+        <div className="border-t border-prolimal-ink-900/5 px-6 py-4 dark:border-prolimal-sand-100/10">
+          {resumenAbonos.por_metodo.length > 0 && (
+            <div className="mb-4 flex flex-wrap gap-2">
+              {resumenAbonos.por_metodo.map((item) => (
+                <span
+                  key={item.metodo_pago}
+                  className="rounded-full border border-prolimal-ink-900/10 px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.1em] text-prolimal-ink-500 dark:border-prolimal-sand-100/10 dark:text-prolimal-ink-200"
+                >
+                  {item.metodo_pago} · {formatCurrency(item.total)} ({item.cantidad})
+                </span>
+              ))}
+            </div>
+          )}
+
+          {abonos.length === 0 ? (
+            <p className="py-6 text-center text-sm font-medium text-prolimal-ink-400 dark:text-prolimal-ink-300">
+              No hay abonos registrados en este rango de fechas.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[640px]">
+                <thead>
+                  <tr className="border-b border-prolimal-ink-900/5 text-left text-[10px] font-bold uppercase tracking-[0.14em] text-prolimal-ink-400 dark:border-prolimal-sand-100/10 dark:text-prolimal-ink-300">
+                    <th className="py-2 pr-4">Fecha</th>
+                    <th className="py-2 pr-4">Cliente</th>
+                    <th className="py-2 pr-4">Deuda</th>
+                    <th className="py-2 pr-4">Método</th>
+                    <th className="py-2 pr-4">Registró</th>
+                    <th className="py-2 text-right">Monto</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {abonos.map((abono) => (
+                    <tr
+                      key={abono.id}
+                      className="border-b border-prolimal-ink-900/5 text-xs font-medium text-prolimal-ink-600 last:border-0 dark:border-prolimal-sand-100/5 dark:text-prolimal-ink-200"
+                    >
+                      <td className="whitespace-nowrap py-2.5 pr-4">{fechaHora(abono.creado_en)}</td>
+                      <td className="py-2.5 pr-4 font-semibold text-prolimal-ink-800 dark:text-prolimal-sand-50">
+                        {abono.deuda?.usuario?.nombre || 'Sin cliente'}
+                      </td>
+                      <td className="py-2.5 pr-4">#{abono.deuda_id}</td>
+                      <td className="py-2.5 pr-4">
+                        <span className="rounded-full bg-prolimal-sand-100 px-2 py-0.5 text-[10px] font-bold dark:bg-prolimal-ink-800">
+                          {abono.metodo_pago}
+                        </span>
+                        {abono.referencia && (
+                          <p className="mt-0.5 text-[10px] text-prolimal-ink-400 dark:text-prolimal-ink-300">
+                            {abono.referencia}
+                          </p>
+                        )}
+                      </td>
+                      <td className="py-2.5 pr-4">{abono.registrado_por?.nombre || '—'}</td>
+                      <td className="whitespace-nowrap py-2.5 text-right font-extrabold text-prolimal-teal-700 dark:text-prolimal-teal-300">
+                        {formatCurrency(abono.monto)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </details>
+
       {deudas.length === 0 ? (
         <div className="prolimal-surface px-6 py-20 text-center text-sm font-medium text-prolimal-ink-400 dark:text-prolimal-ink-300">
           No hay deudas registradas
@@ -399,7 +579,7 @@ export default function AdminDeudas() {
                     <table className="w-full min-w-[680px] lg:min-w-[760px]">
                       <thead>
                         <tr className="border-b border-prolimal-ink-900/5 dark:border-prolimal-sand-100/10">
-                          {['ID', 'Descripción', 'Vendedor', 'Monto', 'Pagado', 'Saldo', 'Estado', 'Acciones'].map((h) => (
+                          {['ID', 'Descripción', 'Plan de cuotas', 'Vendedor', 'Monto', 'Pagado', 'Saldo', 'Estado', 'Acciones'].map((h) => (
                             <th key={h} className="px-6 py-3 text-left text-[10px] font-bold uppercase tracking-[0.14em] text-prolimal-ink-400 dark:text-prolimal-ink-300">{h}</th>
                           ))}
                         </tr>
@@ -409,6 +589,34 @@ export default function AdminDeudas() {
                           <tr key={d.id} className="border-b border-prolimal-ink-900/5 last:border-0 dark:border-prolimal-sand-100/5">
                             <td className="px-6 py-4 text-sm font-bold text-prolimal-ink-700 dark:text-prolimal-sand-100">#{d.id}</td>
                             <td className="max-w-xs truncate px-6 py-4 text-sm font-medium text-prolimal-ink-500 dark:text-prolimal-ink-200">{d.descripcion || '\u2014'}</td>
+                            <td className="px-6 py-4">
+                              {d.cuotas && d.cuotas.length > 0 ? (
+                                <ul className="space-y-1">
+                                  {d.cuotas.map(cuota => {
+                                    const estado = estadoCuota(cuota);
+                                    return (
+                                      <li
+                                        key={cuota.id}
+                                        className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                          estado === 'pagada'
+                                            ? 'bg-prolimal-teal-100 text-prolimal-teal-700 dark:bg-prolimal-teal-900/30 dark:text-prolimal-teal-300'
+                                            : estado === 'parcial'
+                                              ? 'bg-prolimal-orange-100 text-prolimal-orange-700 dark:bg-prolimal-orange-900/30 dark:text-prolimal-orange-300'
+                                              : 'bg-prolimal-sand-100 text-prolimal-ink-600 dark:bg-prolimal-ink-800 dark:text-prolimal-ink-200'
+                                        }`}
+                                      >
+                                        <span>#{cuota.numero}</span>
+                                        <span>{fechaCuota(cuota.fecha_vencimiento)}</span>
+                                        <span>{formatCurrency(cuota.monto)}</span>
+                                        {estado === 'pagada' && <CheckCircle2 className="h-3 w-3" />}
+                                      </li>
+                                    );
+                                  })}
+                                </ul>
+                              ) : (
+                                <span className="text-xs font-medium text-prolimal-ink-400 dark:text-prolimal-ink-300">—</span>
+                              )}
+                            </td>
                             <td className="px-6 py-4 text-sm font-medium text-prolimal-ink-500 dark:text-prolimal-ink-200">{d.vendedor?.nombre || '—'}</td>
                             <td className="px-6 py-4 text-sm font-medium text-prolimal-ink-500 dark:text-prolimal-ink-200">{formatCurrency(d.monto)}</td>
                             <td className="px-6 py-4 text-sm font-medium text-prolimal-ink-500 dark:text-prolimal-ink-200">{formatCurrency(d.monto_pagado)}</td>
@@ -424,7 +632,10 @@ export default function AdminDeudas() {
                                   <button
                                     onClick={() => {
                                       reiniciarPago();
-                                      setFormPago({ monto: String(saldoPendiente(d)) });
+                                      setFormPago({
+                                        ...PAGO_INICIAL,
+                                        monto: String(saldoPendiente(d)),
+                                      });
                                       setShowPagar(d);
                                     }}
                                     className="text-xs font-bold text-prolimal-teal-700 underline-offset-4 hover:underline dark:text-prolimal-teal-300"
@@ -449,7 +660,7 @@ export default function AdminDeudas() {
                       </tbody>
                       <tfoot>
                         <tr className="border-t border-prolimal-ink-900/10 bg-prolimal-sand-100/40 dark:border-prolimal-sand-100/10 dark:bg-prolimal-ink-800/40">
-                          <td colSpan={2} className="px-6 py-3 text-sm font-extrabold text-prolimal-ink-900 dark:text-prolimal-sand-50">Total {nombre}</td>
+                          <td colSpan={3} className="px-6 py-3 text-sm font-extrabold text-prolimal-ink-900 dark:text-prolimal-sand-50">Total {nombre}</td>
                           <td className="px-6 py-3 text-sm font-bold text-prolimal-ink-700 dark:text-prolimal-sand-100"></td>
                           <td className="px-6 py-3 text-sm font-bold text-prolimal-ink-700 dark:text-prolimal-sand-100">{formatCurrency(totalDeuda)}</td>
                           <td className="px-6 py-3 text-sm font-bold text-prolimal-ink-700 dark:text-prolimal-sand-100">{formatCurrency(totalPagado)}</td>
@@ -590,6 +801,49 @@ export default function AdminDeudas() {
                 <span className="text-lg font-extrabold text-prolimal-coral-600 dark:text-prolimal-coral-300">{formatCurrency(saldoPendiente(showPagar))}</span>
               </div>
             </div>
+            {showPagar.cuotas && showPagar.cuotas.length > 0 && (
+              <div className="mb-6">
+                <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.16em] text-prolimal-ink-400 dark:text-prolimal-ink-300">
+                  Plan de cuotas
+                </p>
+                <ul className="space-y-1.5">
+                  {showPagar.cuotas.map(cuota => {
+                    const estado = estadoCuota(cuota);
+                    return (
+                      <li
+                        key={cuota.id}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-prolimal-ink-900/5 bg-prolimal-sand-50/60 px-3 py-2 text-xs dark:border-prolimal-sand-100/10 dark:bg-prolimal-ink-800/40"
+                      >
+                        <span className="flex items-center gap-2 font-bold text-prolimal-ink-700 dark:text-prolimal-sand-100">
+                          <span className="text-[10px] uppercase tracking-[0.12em] text-prolimal-ink-400 dark:text-prolimal-ink-300">
+                            #{cuota.numero}
+                          </span>
+                          {fechaCuota(cuota.fecha_vencimiento)}
+                        </span>
+                        <span className="font-bold text-prolimal-ink-900 dark:text-prolimal-sand-50">
+                          {formatCurrency(cuota.monto)}
+                        </span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-[0.08em] ${
+                            estado === 'pagada'
+                              ? 'bg-prolimal-teal-100 text-prolimal-teal-700 dark:bg-prolimal-teal-900/30 dark:text-prolimal-teal-300'
+                              : estado === 'parcial'
+                                ? 'bg-prolimal-orange-100 text-prolimal-orange-700 dark:bg-prolimal-orange-900/30 dark:text-prolimal-orange-300'
+                                : 'bg-prolimal-coral-100 text-prolimal-coral-700 dark:bg-prolimal-coral-900/25 dark:text-prolimal-coral-300'
+                          }`}
+                        >
+                          {estado === 'pagada'
+                            ? 'Pagada'
+                            : estado === 'parcial'
+                              ? `Saldo ${formatCurrency(saldoCuota(cuota))}`
+                              : 'Pendiente'}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
             <AvisoErrorFormulario mensaje={errorGeneralPago} />
             <div className="mb-6">
               <label htmlFor="pago-monto" className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.16em] text-prolimal-ink-400 dark:text-prolimal-ink-300">Monto a pagar *</label>
@@ -610,6 +864,43 @@ export default function AdminDeudas() {
                 placeholder="0.00"
               />
               <CampoError id="pago-monto-error" mensaje={errorPago('monto')} />
+            </div>
+            <div className="mb-4 grid gap-4 sm:grid-cols-2">
+              <div>
+                <label htmlFor="pago-metodo" className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.16em] text-prolimal-ink-400 dark:text-prolimal-ink-300">Método</label>
+                <select
+                  id="pago-metodo"
+                  value={formPago.metodo_pago}
+                  onChange={e => setFormPago({ ...formPago, metodo_pago: e.target.value })}
+                  className="prolimal-input"
+                >
+                  {['EFECTIVO', 'QR', 'TRANSFERENCIA', 'TARJETA', 'OTRO'].map((metodo) => (
+                    <option key={metodo} value={metodo}>{metodo}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="pago-referencia" className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.16em] text-prolimal-ink-400 dark:text-prolimal-ink-300">Referencia</label>
+                <input
+                  id="pago-referencia"
+                  value={formPago.referencia}
+                  onChange={e => setFormPago({ ...formPago, referencia: e.target.value })}
+                  maxLength={100}
+                  className="prolimal-input"
+                  placeholder="Nro. comprobante (opcional)"
+                />
+              </div>
+            </div>
+            <div className="mb-6">
+              <label htmlFor="pago-notas" className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.16em] text-prolimal-ink-400 dark:text-prolimal-ink-300">Notas</label>
+              <input
+                id="pago-notas"
+                value={formPago.notas}
+                onChange={e => setFormPago({ ...formPago, notas: e.target.value })}
+                maxLength={300}
+                className="prolimal-input"
+                placeholder="Detalle del abono (opcional)"
+              />
             </div>
             <div className="flex flex-col-reverse gap-3 sm:flex-row">
               <button onClick={() => { reiniciarPago(); setShowPagar(null); }} className="prolimal-btn-secondary sm:w-auto">Cancelar</button>

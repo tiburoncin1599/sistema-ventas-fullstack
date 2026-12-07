@@ -29,6 +29,17 @@ export class AuditInterceptor implements NestInterceptor {
       return next.handle();
     }
 
+    // Las visitas de pantalla se guardan en `actividad_usuarios`, no en
+    // auditoría: registrarlas aquí duplicaría cada navegación como "crear".
+    const rutaOriginal = request.originalUrl.split('?')[0];
+    if (
+      method === 'POST' &&
+      (rutaOriginal === '/monitoreo/visitas' ||
+        rutaOriginal.endsWith('/monitoreo/visitas'))
+    ) {
+      return next.handle();
+    }
+
     // Las respuestas de auth contienen tokens JWT: no se persisten en auditoría
     if (url.startsWith('/auth')) {
       return next.handle();

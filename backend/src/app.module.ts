@@ -23,6 +23,10 @@ import { NotificacionesModule } from './notificaciones/notificaciones.module';
 import { POSModule } from './pos/pos.module';
 import { UbicacionesModule } from './ubicaciones/ubicaciones.module';
 import { AsistenteModule } from './asistente/asistente.module';
+import { ReabastecimientoModule } from './reabastecimiento/reabastecimiento.module';
+import { SolicitudesProductoModule } from './solicitudes-producto/solicitudes-producto.module';
+import { PromocionesModule } from './promociones/promociones.module';
+import { MonitoreoModule } from './monitoreo/monitoreo.module';
 import { join } from 'path';
 import * as dotenv from 'dotenv';
 
@@ -106,6 +110,10 @@ const useSsl = dbSslEnv === 'true' ? true : dbSslEnv === 'false' ? false : !isLo
     POSModule,
     UbicacionesModule,
     AsistenteModule,
+    ReabastecimientoModule,
+    SolicitudesProductoModule,
+    PromocionesModule,
+    MonitoreoModule,
   ],
   controllers: [AppController],
   providers: [

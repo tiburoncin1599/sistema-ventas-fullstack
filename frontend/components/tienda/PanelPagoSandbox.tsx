@@ -8,7 +8,7 @@ import {
   RotateCcw,
   ShieldCheck,
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { API_URL, api } from '@/lib/api';
 import { useValidacionFormulario } from '@/lib/hooks/use-validacion-formulario';
 import {
   longitudMinima,
@@ -101,6 +101,7 @@ export function PanelPagoSandbox({
   const [pestaña, setPestaña] = useState<PestañaSandbox>('QR');
   const [tarjeta, setTarjeta] = useState<FormularioTarjeta>(TARJETA_VACIA);
   const [qrImg, setQrImg] = useState('');
+  const [qrNegocio, setQrNegocio] = useState('');
   const [errorQr, setErrorQr] = useState('');
   const [errorPago, setErrorPago] = useState('');
   const [rechazado, setRechazado] = useState('');
@@ -122,7 +123,33 @@ export function PanelPagoSandbox({
 
   useEffect(() => {
     let activo = true;
-    const contenido = `PROLIMAC-SANDBOX|${referencia}|${montoTexto}|Pedido ${pedidoId}`;
+    api
+      .get('/configuracion')
+      .then((res) => {
+        const url = res.data?.qr_bancario_url;
+        if (activo && typeof url === 'string' && url.trim()) {
+          setQrNegocio(url.trim());
+        }
+      })
+      .catch(() => {
+        // Sin configuración o sin QR propio: se usa el QR de prueba generado.
+      });
+    return () => {
+      activo = false;
+    };
+  }, []);
+
+  const usaQrNegocio = Boolean(qrNegocio);
+  const imagenQr = qrNegocio
+    ? /^https?:\/\//i.test(qrNegocio)
+      ? qrNegocio
+      : `${API_URL}${qrNegocio}`
+    : qrImg;
+
+  useEffect(() => {
+    if (qrNegocio) return;
+    let activo = true;
+    const contenido = `PROLIMAC-PAGO|${referencia}|${montoTexto}|Pedido ${pedidoId}`;
     void (async () => {
       try {
         const modulo = await import('qrcode');
@@ -145,7 +172,7 @@ export function PanelPagoSandbox({
     return () => {
       activo = false;
     };
-  }, [referencia, montoTexto, pedidoId]);
+  }, [referencia, montoTexto, pedidoId, qrNegocio]);
 
   const actualizarCampo = (campo: keyof FormularioTarjeta, valor: string) => {
     const siguiente = { ...tarjeta, [campo]: valor };
@@ -203,7 +230,7 @@ export function PanelPagoSandbox({
           </h2>
         </div>
         <span className="rounded-full border border-amber-400/60 bg-amber-50 px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-amber-800 dark:border-amber-400/40 dark:bg-amber-400/10 dark:text-amber-200">
-          Entorno de Prueba / Sandbox
+          Entorno de Prueba
         </span>
       </div>
 
@@ -259,24 +286,34 @@ export function PanelPagoSandbox({
       >
         {pestaña === 'QR' ? (
           <div className="rounded-2xl border border-prolimal-ink-900/10 bg-white p-4 text-center dark:border-prolimal-sand-100/10">
-            {qrImg ? (
+            {imagenQr ? (
               <img
-                src={qrImg}
-                alt="QR de pago Sandbox"
-                className="mx-auto aspect-square h-auto w-full max-w-[192px] rounded-2xl bg-white p-2 object-contain"
+                src={imagenQr}
+                alt={
+                  usaQrNegocio
+                    ? 'QR de pago del negocio'
+                    : 'QR de pago'
+                }
+                className="mx-auto aspect-square h-auto w-full max-w-[320px] rounded-2xl bg-white p-2 object-contain"
               />
             ) : (
-              <div className="mx-auto flex aspect-square w-full max-w-[192px] items-center justify-center rounded-2xl bg-prolimal-sand-100 text-xs font-semibold text-prolimal-ink-400 dark:bg-prolimal-ink-800">
-                Generando QR de prueba...
+              <div className="mx-auto flex aspect-square w-full max-w-[320px] items-center justify-center rounded-2xl bg-prolimal-sand-100 text-xs font-semibold text-prolimal-ink-400 dark:bg-prolimal-ink-800">
+                {usaQrNegocio ? 'Cargando QR del negocio...' : 'Generando QR de prueba...'}
               </div>
             )}
-            <CampoError mensaje={errorQr} />
+            {!usaQrNegocio && <CampoError mensaje={errorQr} />}
             <p className="mt-3 text-xs font-semibold uppercase tracking-[0.12em] text-prolimal-ink-400 dark:text-prolimal-ink-300">
-              QR Simple Bolivia · Sandbox
+              {usaQrNegocio ? 'QR del negocio · PROLIMAC' : 'QR Simple Bolivia'}
             </p>
             <p className="mt-1 text-sm font-bold text-prolimal-ink-900 dark:text-prolimal-sand-50">
               {montoTexto}
             </p>
+            {usaQrNegocio ? (
+              <p className="mt-2 text-[11px] font-medium text-prolimal-ink-500 dark:text-prolimal-ink-200">
+                Escaneá el QR con tu app bancaria. Luego confirmá el pago para
+                registrar el pedido.
+              </p>
+            ) : null}
             <p className="mt-2 break-all text-[11px] font-mono text-prolimal-ink-500 dark:text-prolimal-ink-200">
               Referencia: {referencia}
             </p>
@@ -407,7 +444,7 @@ export function PanelPagoSandbox({
           </button>
           <p className="flex items-center justify-center gap-2 text-[11px] font-medium text-prolimal-ink-400 dark:text-prolimal-ink-300">
             <ShieldCheck className="h-4 w-4 text-prolimal-teal-600 dark:text-prolimal-teal-300" />
-            Entorno de Prueba / Sandbox: no se realiza ningún cobro real.
+            Entorno de Prueba: no se realiza ningún cobro real.
           </p>
         </div>
       </form>

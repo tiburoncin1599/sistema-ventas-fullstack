@@ -1,4 +1,13 @@
-import { IsEmail, IsString, IsOptional, MaxLength, Length } from 'class-validator';
+import {
+  IsEmail,
+  IsString,
+  IsOptional,
+  MaxLength,
+  Length,
+  IsLatitude,
+  IsLongitude,
+} from 'class-validator';
+import { Type } from 'class-transformer';
 
 export class CrearClienteDto {
   @Length(2, 150, {
@@ -25,4 +34,19 @@ export class CrearClienteDto {
     message: 'La ubicación es obligatoria y no puede superar los 255 caracteres',
   })
   ubicacion!: string;
+
+  @IsOptional()
+  @IsString({ message: 'El distrito no es válido' })
+  @MaxLength(100, { message: 'El distrito no puede superar los 100 caracteres' })
+  distrito?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsLatitude({ message: 'La latitud no es válida' })
+  latitud?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsLongitude({ message: 'La longitud no es válida' })
+  longitud?: number;
 }

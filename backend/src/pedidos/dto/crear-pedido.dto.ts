@@ -8,11 +8,14 @@ import {
   ArrayMinSize,
   Min,
   ValidateNested,
+  IsLatitude,
+  IsLongitude,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { TIPOS_PAGO, type TipoPago } from '../pedido.entity';
 import { TIPOS_PRESENTACION } from '../detalle-pedido.entity';
 import { MinSegunPresentacion } from './validators/min-segun-presentacion.validator';
+import { CuotaDeudaDto } from '../../deudas/dto/cuota-deuda.dto';
 
 class ItemPedidoDto {
   @IsNumber()
@@ -45,6 +48,17 @@ export class CrearPedidoDto {
   @IsString()
   direccion?: string;
 
+  /** Punto de entrega marcado en el mapa durante el checkout. */
+  @IsOptional()
+  @Type(() => Number)
+  @IsLatitude({ message: 'La latitud de entrega no es válida' })
+  latitud_entrega?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsLongitude({ message: 'La longitud de entrega no es válida' })
+  longitud_entrega?: number;
+
   @IsOptional()
   @IsString()
   notas?: string;
@@ -64,6 +78,14 @@ export class CrearPedidoDto {
   @IsNumber()
   @Min(0)
   montoPagado?: number;
+
+  /** Plan de cuotas para ventas a crédito: fecha de vencimiento + monto. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ValidateNested({ each: true })
+  @Type(() => CuotaDeudaDto)
+  cuotas?: CuotaDeudaDto[];
 
   @IsArray()
   @ArrayMinSize(1)

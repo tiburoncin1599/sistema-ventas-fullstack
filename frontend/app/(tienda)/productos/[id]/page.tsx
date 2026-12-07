@@ -3,10 +3,13 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
-import { AlertCircle, ArrowLeft, CheckCircle2, Package, ShoppingCart, Tag } from 'lucide-react';
+import { AlertCircle, ArrowLeft, BadgePercent, CheckCircle2, Package, ShoppingCart, Tag } from 'lucide-react';
+import BotonAvisoProducto from '@/components/tienda/BotonAvisoProducto';
 import { api, API_URL } from '@/lib/api';
 import { formatCurrency } from '@/lib/utils';
 import { CANTIDAD_MINIMA, factorConversion } from '@/lib/conversion';
+import { precioConPromocion } from '@/lib/promociones';
+import { usePromociones } from '@/components/tienda/PromocionesProvider';
 import { useCarrito, type TipoPresentacion } from '@/store/carrito';
 
 interface Producto {
@@ -15,7 +18,7 @@ interface Producto {
   descripcion: string;
   precio: number;
   imagen_url: string;
-  categoria: { nombre: string };
+  categoria: { id?: number; nombre: string };
   stock: number;
   disponible: boolean;
   factor_paquete?: number | null;
@@ -35,6 +38,7 @@ export default function DetalleProducto() {
   const [tipo, setTipo] = useState<TipoPresentacion>('UNIDAD');
   const [cantidadSel, setCantidadSel] = useState(CANTIDAD_MINIMA.UNIDAD);
   const { agregar } = useCarrito();
+  const { promociones } = usePromociones();
 
   useEffect(() => {
     if (!id) return;
@@ -47,7 +51,8 @@ export default function DetalleProducto() {
   const handleAgregar = (cantidad?: number) => {
     if (!producto) return;
     const q = Math.max(CANTIDAD_MINIMA[tipo], cantidad ?? cantidadSel);
-    agregar({ ...producto, cantidad: q, tipo_presentacion: tipo });
+    const { precio } = precioConPromocion(producto, promociones);
+    agregar({ ...producto, precio, cantidad: q, tipo_presentacion: tipo });
     setAgregado(true);
     setTimeout(() => setAgregado(false), 2000);
   };
@@ -85,6 +90,11 @@ export default function DetalleProducto() {
   );
 
   const stock = typeof producto.stock === 'number' ? producto.stock : 0;
+  const {
+    precio: precioFinal,
+    descuento,
+    promocion,
+  } = precioConPromocion(producto, promociones);
   const factor = factorConversion(producto);
   const opcionesCantidad = tipo === 'UNIDAD' ? [3, 6, 12] : [1, 2, 3];
   const cabe = (cantidad: number) =>
@@ -151,12 +161,34 @@ export default function DetalleProducto() {
               </div>
 
               <div className="mt-7 border-y border-prolimal-ink-900/10 py-6 dark:border-prolimal-sand-100/10">
-                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-prolimal-ink-400 dark:text-prolimal-ink-300">
-                  Precio
-                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-prolimal-ink-400 dark:text-prolimal-ink-300">
+                    Precio
+                  </p>
+                  {descuento > 0 && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-prolimal-coral-500 px-2.5 py-1 text-[9px] font-bold uppercase tracking-[0.1em] text-white">
+                      <BadgePercent className="h-3 w-3" />
+                      -{Number(descuento.toFixed(2))}%
+                    </span>
+                  )}
+                </div>
+                {descuento > 0 && (
+                  <p className="mt-1 text-sm font-semibold text-prolimal-ink-400 line-through dark:text-prolimal-ink-300">
+                    {formatCurrency(producto.precio)}
+                  </p>
+                )}
                 <p className="mt-1 text-4xl font-extrabold tracking-[-0.055em] text-prolimal-ink-900 dark:text-prolimal-sand-50 sm:text-5xl">
-                  {formatCurrency(producto.precio)}
+                  {formatCurrency(precioFinal)}
                 </p>
+                {descuento > 0 && (
+                  <p className="mt-2 text-xs font-bold text-prolimal-coral-700 dark:text-prolimal-coral-300">
+                    {promocion?.nombre || 'Promoción vigente'} · hasta el{' '}
+                    {new Date(promocion?.fecha_fin || '').toLocaleDateString(
+                      'es-BO',
+                      { day: '2-digit', month: 'short' },
+                    )}
+                  </p>
+                )}
               </div>
 
               <div className="mt-6">
@@ -228,6 +260,15 @@ export default function DetalleProducto() {
                     ? 'Agregado al carrito'
                     : `Agregar ${tipo === 'UNIDAD' ? (cantidadSel === 12 ? 'docena' : cantidadSel) : `${cantidadSel} paq.`} al carrito`}
               </button>
+
+              {stock === 0 && (
+                <BotonAvisoProducto
+                  productoId={producto.id}
+                  nombre={producto.nombre}
+                  variante="panel"
+                  className="mt-4"
+                />
+              )}
 
               <p className="mt-4 text-center text-[11px] font-medium text-prolimal-ink-400 dark:text-prolimal-ink-300">
                 Coordinamos la entrega por WhatsApp después de confirmar tu pedido.

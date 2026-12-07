@@ -1,4 +1,14 @@
-import { IsNumber, IsString, Min, IsOptional } from 'class-validator';
+import {
+  ArrayMinSize,
+  IsArray,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Min,
+  ValidateNested,
+} from 'class-validator';
+import { Type } from 'class-transformer';
+import { CuotaDeudaDto } from './cuota-deuda.dto';
 
 export class CrearDeudaDto {
   @IsNumber()
@@ -15,4 +25,12 @@ export class CrearDeudaDto {
   @IsOptional()
   @IsNumber()
   vendedorId?: number;
+
+  /** Plan de cuotas opcional: fecha de vencimiento + monto por cuota. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ValidateNested({ each: true })
+  @Type(() => CuotaDeudaDto)
+  cuotas?: CuotaDeudaDto[];
 }

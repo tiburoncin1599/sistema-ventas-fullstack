@@ -15,6 +15,7 @@ import {
 } from '@/lib/validacion';
 import { AvisoErrorFormulario, CampoError, claseCampo } from '@/components/ui/CampoError';
 import { MapPin, Phone, Plus, Search, X } from 'lucide-react';
+import { DISTRITOS_SUGERIDOS } from '@/lib/distritos';
 
 const MapaCliente = dynamic(() => import('@/components/MapaCliente'), {
   ssr: false,
@@ -29,6 +30,9 @@ interface Cliente {
   email: string;
   telefono?: string;
   ubicacion?: string;
+  distrito?: string;
+  latitud?: number | null;
+  longitud?: number | null;
   activo: boolean;
 }
 
@@ -60,6 +64,7 @@ interface FormVisita {
   email: string;
   telefono: string;
   ubicacion: string;
+  distrito: string;
   latitud: number | null;
   longitud: number | null;
   diasVisita: string[];
@@ -70,6 +75,7 @@ const FORM_INICIAL: FormVisita = {
   email: '',
   telefono: '',
   ubicacion: '',
+  distrito: '',
   latitud: null,
   longitud: null,
   diasVisita: [],
@@ -80,6 +86,7 @@ const CAMPOS_VISITA: Array<keyof FormVisita | '_general'> = [
   'email',
   'telefono',
   'ubicacion',
+  'distrito',
   'latitud',
   'longitud',
   'diasVisita',
@@ -96,6 +103,8 @@ const ALIAS_VISITA = {
   'teléfono': 'telefono',
   ubicacion: 'ubicacion',
   'ubicación': 'ubicacion',
+  distrito: 'distrito',
+  zona: 'distrito',
   latitud: 'latitud',
   longitud: 'longitud',
   diasvisita: 'diasVisita',
@@ -138,6 +147,12 @@ function validarVisita(form: FormVisita): ErroresFormulario<FormVisita> {
     longitudMaxima(form.ubicacion, 255, 'La ubicación es demasiado larga'),
   );
   if (ubicacion) errores.ubicacion = ubicacion;
+
+  const distrito = primero(
+    requerido(form.distrito, 'El distrito es obligatorio'),
+    longitudMaxima(form.distrito, 100, 'El distrito es demasiado largo'),
+  );
+  if (distrito) errores.distrito = distrito;
 
   const latitud = primero(
     requerido(form.latitud ?? '', 'Seleccioná la ubicación en el mapa'),
@@ -243,8 +258,15 @@ export default function VentasClientesPage() {
       email: c.email || '',
       telefono: c.telefono || '',
       ubicacion: c.ubicacion || '',
+      distrito: c.distrito || '',
+      latitud: c.latitud ?? null,
+      longitud: c.longitud ?? null,
     });
-    setGps(null);
+    setGps(
+      c.latitud != null && c.longitud != null
+        ? { latitud: c.latitud, longitud: c.longitud, precision: null }
+        : null,
+    );
     setPedidoId('');
     setModalAbierto(true);
   };
@@ -293,6 +315,9 @@ export default function VentasClientesPage() {
         email: form.email.trim().toLowerCase(),
         telefono: form.telefono.trim(),
         ubicacion: form.ubicacion.trim(),
+        distrito: form.distrito.trim(),
+        latitud: Number(formActual.latitud),
+        longitud: Number(formActual.longitud),
       };
       if (!clienteId) {
         const res = await api.post('/clientes', datosCliente);
@@ -404,6 +429,12 @@ export default function VentasClientesPage() {
                   <span className="flex items-center gap-1.5">
                     <MapPin className="h-3.5 w-3.5 shrink-0 text-prolimal-ink-400 dark:text-prolimal-ink-300" />
                     <span className="truncate">{c.ubicacion}</span>
+                  </span>
+                )}
+                {c.distrito && (
+                  <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-prolimal-teal-100 px-2.5 py-1 text-[11px] font-bold text-prolimal-teal-800 dark:bg-prolimal-teal-900/30 dark:text-prolimal-teal-200">
+                    <MapPin className="h-3 w-3 shrink-0" />
+                    {c.distrito}
                   </span>
                 )}
               </div>
@@ -534,6 +565,32 @@ export default function VentasClientesPage() {
                   className={claseCampo(Boolean(errorDe('ubicacion')), 'prolimal-input')}
                 />
                 <CampoError id="cliente-ubicacion-error" mensaje={errorDe('ubicacion')} />
+              </div>
+              <div>
+                <label htmlFor="cliente-distrito" className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.16em] text-prolimal-ink-400 dark:text-prolimal-ink-300">
+                  Distrito / Zona *
+                </label>
+                <input
+                  id="cliente-distrito"
+                  list="distritos-sugeridos-visita"
+                  placeholder="Elegí o escribí el distrito *"
+                  value={form.distrito}
+                  onChange={e => {
+                    const nuevo = { ...form, distrito: e.target.value };
+                    setForm(nuevo);
+                    validarCampo('distrito', nuevo);
+                  }}
+                  onBlur={() => marcarTocado('distrito')}
+                  aria-invalid={Boolean(errorDe('distrito'))}
+                  aria-describedby={errorDe('distrito') ? 'cliente-distrito-error' : undefined}
+                  className={claseCampo(Boolean(errorDe('distrito')), 'prolimal-input')}
+                />
+                <datalist id="distritos-sugeridos-visita">
+                  {DISTRITOS_SUGERIDOS.map((distrito) => (
+                    <option key={distrito} value={distrito} />
+                  ))}
+                </datalist>
+                <CampoError id="cliente-distrito-error" mensaje={errorDe('distrito')} />
               </div>
 
               <div

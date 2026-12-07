@@ -5,9 +5,12 @@ import Link from 'next/link';
 import { ArrowRight, Heart, Mail, MapPin, MessageCircle, Shield, ShoppingCart, Truck } from 'lucide-react';
 import { api } from '@/lib/api';
 import Hero from '@/components/tienda/Hero';
+import BannerPromociones from '@/components/tienda/BannerPromociones';
+import Carrusel from '@/components/tienda/Carrusel';
 import FamiliaCard from '@/components/tienda/FamiliaCard';
 import ProductCard from '@/components/tienda/ProductCard';
 import type { ProductoCardData } from '@/components/tienda/ProductCard';
+import { usePromociones } from '@/components/tienda/PromocionesProvider';
 
 const familias = [
   { nombre: 'Lavandinas', imagen: '/productos/lavandina-1lt.png' },
@@ -28,6 +31,7 @@ const WHATSAPP_NUMERO = process.env.NEXT_PUBLIC_WHATSAPP || '59170000000';
 export default function Home() {
   const [productos, setProductos] = useState<ProductoCardData[]>([]);
   const [error, setError] = useState(false);
+  const { promociones } = usePromociones();
 
   useEffect(() => {
     api.get('/productos')
@@ -38,6 +42,7 @@ export default function Home() {
   return (
     <main className="prolimal-page min-h-screen">
       <Hero />
+      <BannerPromociones />
 
       <section id="colecciones" className="scroll-mt-28 border-b border-prolimal-ink-900/10 py-16 dark:border-prolimal-sand-100/10 lg:py-24">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
@@ -64,16 +69,20 @@ export default function Home() {
             </div>
           </div>
 
-          <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:mt-14 lg:grid-cols-4 lg:gap-5">
+          <Carrusel etiqueta="Colecciones por espacio" className="mt-10 lg:mt-14">
             {familias.map((familia, index) => (
-              <FamiliaCard
+              <div
                 key={familia.nombre}
-                nombre={familia.nombre}
-                imagen={familia.imagen}
-                indice={index + 1}
-              />
+                className="w-[85cqw] shrink-0 sm:w-[calc(50cqw_-_0.625rem)] lg:w-[calc(33.333cqw_-_0.834rem)]"
+              >
+                <FamiliaCard
+                  nombre={familia.nombre}
+                  imagen={familia.imagen}
+                  indice={index + 1}
+                />
+              </div>
             ))}
-          </div>
+          </Carrusel>
         </div>
       </section>
 
@@ -125,11 +134,16 @@ export default function Home() {
               ))}
             </div>
           ) : (
-            <div className="mt-10 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+            <Carrusel etiqueta="Favoritos de la casa" className="mt-10">
               {productos.map((producto) => (
-                <ProductCard key={producto.id} producto={producto} />
+                <div
+                  key={producto.id}
+                  className="w-[85cqw] shrink-0 sm:w-[calc(50cqw_-_0.625rem)] lg:w-[calc(33.333cqw_-_0.834rem)] xl:w-[calc(25cqw_-_0.9375rem)]"
+                >
+                  <ProductCard producto={producto} promociones={promociones} />
+                </div>
               ))}
-            </div>
+            </Carrusel>
           )}
 
           <div className="mt-8 text-center sm:hidden">

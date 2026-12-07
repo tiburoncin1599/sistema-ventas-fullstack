@@ -86,6 +86,13 @@ export class Pedido {
   @Column({ nullable: true })
   direccion_entrega?: string;
 
+  /** Punto marcado en el mapa para la entrega de este pedido. */
+  @Column({ type: 'double precision', nullable: true })
+  latitud_entrega?: number | null;
+
+  @Column({ type: 'double precision', nullable: true })
+  longitud_entrega?: number | null;
+
   @Column({ nullable: true })
   notas?: string;
 

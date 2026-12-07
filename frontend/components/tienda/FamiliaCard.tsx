@@ -41,7 +41,7 @@ export default function FamiliaCard({ nombre, imagen, indice }: FamiliaCardProps
     <Link
       href="/productos"
       aria-label={`Ver catálogo: ${nombre}`}
-      className={`group relative flex min-h-[23rem] flex-col overflow-hidden rounded-[2.25rem] border border-prolimal-ink-900/10 p-6 transition-all duration-500 hover:-translate-y-1.5 hover:shadow-[0_34px_80px_-46px_rgba(11,37,32,0.5)] dark:border-prolimal-sand-100/10 ${tono.fondo}`}
+      className={`group relative flex h-full min-h-[23rem] flex-col overflow-hidden rounded-[2.25rem] border border-prolimal-ink-900/10 p-6 transition-all duration-500 hover:-translate-y-1.5 hover:shadow-[0_34px_80px_-46px_rgba(11,37,32,0.5)] dark:border-prolimal-sand-100/10 ${tono.fondo}`}
     >
       <span className={`absolute -right-10 top-6 h-40 w-40 rounded-full blur-3xl transition-transform duration-700 group-hover:scale-125 ${tono.halo}`} />
 

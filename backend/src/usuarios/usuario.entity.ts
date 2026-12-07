@@ -36,6 +36,17 @@ export class Usuario {
   @Column({ nullable: true })
   ubicacion?: string;
 
+  /** Distrito o zona declarada por el vendedor al registrar al cliente. */
+  @Column({ nullable: true, length: 100 })
+  distrito?: string;
+
+  /** Coordenadas guardadas al marcar la ubicación de entrega en el mapa. */
+  @Column({ type: 'double precision', nullable: true })
+  latitud?: number | null;
+
+  @Column({ type: 'double precision', nullable: true })
+  longitud?: number | null;
+
   @Column({ default: true })
   activo!: boolean;
 

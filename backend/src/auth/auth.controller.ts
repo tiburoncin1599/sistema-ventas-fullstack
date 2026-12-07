@@ -66,6 +66,8 @@ export class AuthController {
       body.password,
       body.telefono,
       body.ubicacion,
+      body.latitud,
+      body.longitud,
     );
     return this.entregarSesion(res, result);
   }

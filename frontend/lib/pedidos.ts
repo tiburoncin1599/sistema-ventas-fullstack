@@ -28,7 +28,7 @@ export interface PedidoEditable {
   direccion_entrega?: string | null;
   notas?: string | null;
   tipo_pago?: string | null;
-  /** Datos del pago (incluye la referencia Sandbox) cuando ya fue confirmado. */
+  /** Datos del pago (incluye la referencia Pago) cuando ya fue confirmado. */
   monto_pagado?: number | null;
   fecha_pago?: string | null;
   referencia_transaccion?: string | null;

@@ -1,5 +1,8 @@
+'use client';
+
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, Droplets, MapPin, ShieldCheck, Sparkles, Truck } from 'lucide-react';
+import { ArrowRight, ChevronLeft, ChevronRight, Droplets, MapPin, ShieldCheck, Sparkles, Truck } from 'lucide-react';
 
 const categorias = [
   'Lavandinas',
@@ -11,7 +14,52 @@ const categorias = [
   'Empresa',
 ];
 
+const SLIDES = [
+  {
+    src: '/images/productos.jpg',
+    alt: 'Productos de limpieza PROLIMAC SRL',
+    eyebrow: 'Tu espacio, más liviano',
+    titulo: 'limpio, fresco, tuyo.',
+    ajuste: 'object-cover',
+  },
+  {
+    src: '/productos/lavandina-1lt.png',
+    alt: 'Lavandina PROLIMAC 1 litro',
+    eyebrow: 'Línea Lavandinas',
+    titulo: 'desinfección que rinde.',
+    ajuste: 'object-contain p-10 sm:p-14',
+  },
+  {
+    src: '/productos/piso-lavanda.png',
+    alt: 'Limpia pisos aroma lavanda',
+    eyebrow: 'Línea Pisos',
+    titulo: 'aroma que queda.',
+    ajuste: 'object-contain p-10 sm:p-14',
+  },
+  {
+    src: '/productos/vidrios-gatillo.png',
+    alt: 'Limpia vidrios PROLIMAC',
+    eyebrow: 'Línea Limpia Vidrios',
+    titulo: 'brillo sin marcas.',
+    ajuste: 'object-contain p-10 sm:p-14',
+  },
+];
+
 export default function Hero() {
+  const [slide, setSlide] = useState(0);
+
+  useEffect(() => {
+    const intervalo = setInterval(() => {
+      setSlide((actual) => (actual + 1) % SLIDES.length);
+    }, 6000);
+    return () => clearInterval(intervalo);
+  }, []);
+
+  const actual = SLIDES[slide];
+  const anterior = () =>
+    setSlide((valor) => (valor - 1 + SLIDES.length) % SLIDES.length);
+  const siguiente = () => setSlide((valor) => (valor + 1) % SLIDES.length);
+
   return (
     <section className="relative isolate overflow-hidden prolimal-page">
       <div className="pointer-events-none absolute -left-40 top-20 h-[28rem] w-[28rem] rounded-full bg-prolimal-teal-200/50 blur-3xl dark:bg-prolimal-teal-800/20" />
@@ -72,21 +120,61 @@ export default function Hero() {
           </div>
 
           <div className="relative overflow-hidden rounded-[3rem] border border-white/70 bg-prolimal-sand-200/60 p-3 shadow-[0_40px_100px_-50px_rgba(11,37,32,0.7)] dark:border-prolimal-sand-100/10 dark:bg-prolimal-ink-800/60 sm:p-4">
-            <div className="relative overflow-hidden rounded-[2.4rem]">
-              <img
-                src="/images/productos.jpg"
-                alt="Productos de limpieza PROLIMAC SRL"
-                className="h-[390px] w-full object-cover sm:h-[470px] lg:h-[560px]"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-prolimal-ink-900/55 via-transparent to-transparent" />
+            <div className="relative h-[390px] overflow-hidden rounded-[2.4rem] bg-prolimal-sand-200/50 dark:bg-prolimal-ink-900/50 sm:h-[470px] lg:h-[560px]">
+              {SLIDES.map((imagen, indice) => (
+                <img
+                  key={imagen.src}
+                  src={imagen.src}
+                  alt={imagen.alt}
+                  aria-hidden={indice !== slide}
+                  className={`absolute inset-0 h-full w-full transition-opacity duration-700 ${imagen.ajuste} ${
+                    indice === slide ? 'opacity-100' : 'opacity-0'
+                  }`}
+                />
+              ))}
+              <div className="absolute inset-0 bg-gradient-to-t from-prolimal-ink-900/65 via-prolimal-ink-900/5 to-transparent" />
+
+              <div className="absolute right-4 top-4 z-10 flex items-center gap-1.5">
+                {SLIDES.map((_, indice) => (
+                  <button
+                    key={indice}
+                    type="button"
+                    onClick={() => setSlide(indice)}
+                    aria-label={`Ir a la imagen ${indice + 1}`}
+                    aria-current={indice === slide}
+                    className={`h-2 rounded-full transition-all duration-300 ${
+                      indice === slide
+                        ? 'w-6 bg-white'
+                        : 'w-2 bg-white/55 hover:bg-white/80'
+                    }`}
+                  />
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={anterior}
+                aria-label="Imagen anterior"
+                className="absolute left-3 top-1/2 z-10 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-white/80 text-prolimal-ink-800 shadow-sm backdrop-blur transition-colors hover:bg-white sm:h-10 sm:w-10"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={siguiente}
+                aria-label="Imagen siguiente"
+                className="absolute right-3 top-1/2 z-10 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-white/80 text-prolimal-ink-800 shadow-sm backdrop-blur transition-colors hover:bg-white sm:h-10 sm:w-10"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
 
               <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-4 p-5 text-white sm:p-7">
                 <div>
                   <p className="text-[9px] font-bold uppercase tracking-[0.25em] text-white/70">
-                    Tu espacio, más liviano
+                    {actual.eyebrow}
                   </p>
                   <p className="prolimal-display mt-1 text-2xl italic sm:text-3xl">
-                    limpio, fresco, tuyo.
+                    {actual.titulo}
                   </p>
                 </div>
                 <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white/15 backdrop-blur-md">
