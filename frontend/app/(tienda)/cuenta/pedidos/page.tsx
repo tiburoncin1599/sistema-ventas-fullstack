@@ -17,6 +17,7 @@ interface Pedido {
   notas?: string | null;
   tipo_pago?: string | null;
   referencia_transaccion?: string | null;
+  codigo_pago?: string | null;
   usuario?: {
     nombre?: string;
     email?: string | null;
@@ -150,6 +151,11 @@ export default function MisPedidos() {
                   <span className="min-w-0 break-words">Ubicación: {pedido.usuario?.ubicacion || '—'}</span>
                   <span className="min-w-0 break-words">Pago: {pedido.tipo_pago || 'CONTADO'}</span>
                   <span className="min-w-0 break-words">Atendido por: {pedido.procesador?.nombre || 'Sin asignar'}</span>
+                   {pedido.codigo_pago && (
+                     <span className="sm:col-span-2 break-all">
+                       Código de pago: <strong className="font-mono">{pedido.codigo_pago}</strong>
+                     </span>
+                   )}
                    {pedido.referencia_transaccion && (
                      <span className="sm:col-span-2 break-all">
                        Referencia de pago: {pedido.referencia_transaccion}

@@ -12,10 +12,11 @@ import {
 export const METODOS_PAGO_SANDBOX = ['QR_SIMPLE', 'TARJETA'] as const;
 
 export class ConfirmarPagoSandboxDto {
-  /** Clave de idempotencia: un pedido solo puede confirmarse con una referencia. */
+  /** Código de pago del pedido: `PRM-XXXX-XXXX` (formato anterior: TXN-SANDBOX-...). */
   @IsString()
-  @Matches(/^TXN-SANDBOX-[A-Za-z0-9-]{6,}$/, {
-    message: 'referencia_transaccion debe tener el formato TXN-SANDBOX-...',
+  @Matches(/^(PRM-[A-Z0-9]{4}-[A-Z0-9]{4}|TXN-SANDBOX-[A-Za-z0-9-]{6,})$/, {
+    message:
+      'referencia_transaccion debe ser el código de pago del pedido (PRM-XXXX-XXXX)',
   })
   referencia_transaccion!: string;
 

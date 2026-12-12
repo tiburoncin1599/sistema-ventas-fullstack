@@ -55,6 +55,10 @@ export class Pedido {
   @Column({ type: 'varchar', length: 100, nullable: true })
   referencia_transaccion?: string | null;
 
+  /** Código aleatorio de pago (QR), único por pedido. Ej: PRM-4F7K-9QX2. */
+  @Column({ type: 'varchar', length: 20, nullable: true })
+  codigo_pago?: string | null;
+
   /** Descriptivo: 'QR_SIMPLE', 'TARJETA', etc. No altera `tipo_pago`. */
   @Column({ type: 'varchar', length: 30, nullable: true })
   metodo_pago?: string | null;

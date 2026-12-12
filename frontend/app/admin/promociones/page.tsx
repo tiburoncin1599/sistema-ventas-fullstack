@@ -1,16 +1,18 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BadgePercent,
   CalendarClock,
   CheckCircle2,
+  ImagePlus,
+  Loader2,
   Pencil,
   Plus,
   Trash2,
   X,
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, API_URL } from '@/lib/api';
 import { formatCurrency } from '@/lib/utils';
 import type { Promocion } from '@/lib/promociones';
 import { useValidacionFormulario } from '@/lib/hooks/use-validacion-formulario';
@@ -59,6 +61,23 @@ function paraInputFecha(valor?: string) {
   if (Number.isNaN(fecha.getTime())) return '';
   const desplazada = new Date(fecha.getTime() - fecha.getTimezoneOffset() * 60000);
   return desplazada.toISOString().slice(0, 16);
+}
+
+/** Quita comillas y espacios que suelen venir al copiar una ruta o URL. */
+function limpiarUrlBanner(valor: string) {
+  return valor.trim().replace(/^["']+|["']+$/g, '');
+}
+
+/** Solo http(s) o rutas internas servidas por el backend. */
+function urlBannerValida(valor: string) {
+  const url = limpiarUrlBanner(valor);
+  return !url || /^https?:\/\//i.test(url) || url.startsWith('/uploads/');
+}
+
+function srcBanner(valor: string) {
+  const url = limpiarUrlBanner(valor);
+  if (!url) return '';
+  return /^https?:\/\//i.test(url) ? url : `${API_URL}${url}`;
 }
 
 function formInicial(): FormPromocion {
@@ -139,11 +158,15 @@ function validarPromocion(form: FormPromocion): ErroresFormulario<FormPromocion>
   if (bannerTexto) errores.banner_texto = bannerTexto;
 
   const bannerUrl = longitudMaxima(
-    form.banner_url,
+    limpiarUrlBanner(form.banner_url),
     500,
     'La URL no puede superar los 500 caracteres',
   );
   if (bannerUrl) errores.banner_url = bannerUrl;
+  else if (!urlBannerValida(form.banner_url)) {
+    errores.banner_url =
+      'Subí la imagen desde tu equipo o usá una URL http(s) o /uploads/…';
+  }
 
   return errores;
 }
@@ -182,7 +205,10 @@ export default function AdminPromociones() {
   const [editandoId, setEditandoId] = useState<number | null>(null);
   const [form, setForm] = useState<FormPromocion>(formInicial);
   const [guardando, setGuardando] = useState(false);
+  const [subiendoBanner, setSubiendoBanner] = useState(false);
+  const [errorBanner, setErrorBanner] = useState('');
   const [eliminandoId, setEliminandoId] = useState<number | null>(null);
+  const bannerFileRef = useRef<HTMLInputElement>(null);
 
   const {
     errores,
@@ -237,6 +263,8 @@ export default function AdminPromociones() {
     setEditandoId(null);
     setForm(formInicial());
     reiniciar();
+    setErrorBanner('');
+    if (bannerFileRef.current) bannerFileRef.current.value = '';
     setModalAbierto(true);
   };
 
@@ -256,7 +284,35 @@ export default function AdminPromociones() {
       banner_url: promo.banner_url || '',
     });
     reiniciar();
+    setErrorBanner('');
+    if (bannerFileRef.current) bannerFileRef.current.value = '';
     setModalAbierto(true);
+  };
+
+  const subirBanner = async (file: File | undefined) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setErrorBanner('El archivo debe ser una imagen JPG, PNG, WEBP o GIF.');
+      return;
+    }
+    const fd = new FormData();
+    fd.append('banner', file);
+    setSubiendoBanner(true);
+    setErrorBanner('');
+    try {
+      const { data } = await api.post<{ banner_url: string }>(
+        '/promociones/upload',
+        fd,
+      );
+      actualizar('banner_url', data.banner_url);
+    } catch {
+      setErrorBanner(
+        'No se pudo subir la imagen. Usá JPG, PNG, WEBP o GIF de hasta 5 MB.',
+      );
+    } finally {
+      setSubiendoBanner(false);
+      if (bannerFileRef.current) bannerFileRef.current.value = '';
+    }
   };
 
   const actualizar = <K extends keyof FormPromocion>(
@@ -287,7 +343,7 @@ export default function AdminPromociones() {
         fecha_fin: new Date(form.fecha_fin).toISOString(),
         activo: form.activo,
         banner_texto: form.banner_texto.trim() || undefined,
-        banner_url: form.banner_url.trim() || undefined,
+        banner_url: limpiarUrlBanner(form.banner_url) || undefined,
       };
       if (editandoId) {
         await api.put(`/promociones/${editandoId}`, payload);
@@ -482,13 +538,27 @@ export default function AdminPromociones() {
                 </p>
 
                 {(promo.banner_texto || promo.banner_url) && (
-                  <div className="mt-3 rounded-xl bg-prolimal-sand-100/70 px-3 py-2 dark:bg-prolimal-ink-800/60">
-                    <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-prolimal-ink-400 dark:text-prolimal-ink-300">
-                      Banner
-                    </p>
-                    <p className="mt-0.5 text-xs font-semibold text-prolimal-ink-700 dark:text-prolimal-sand-100">
-                      {promo.banner_texto || promo.banner_url}
-                    </p>
+                  <div className="mt-3 overflow-hidden rounded-xl bg-prolimal-sand-100/70 dark:bg-prolimal-ink-800/60">
+                    {promo.banner_url && urlBannerValida(promo.banner_url) ? (
+                      <img
+                        src={srcBanner(promo.banner_url)}
+                        alt={promo.banner_texto || promo.nombre}
+                        className="h-24 w-full bg-prolimal-sand-100/70 object-contain dark:bg-prolimal-ink-800/60"
+                      />
+                    ) : promo.banner_url ? (
+                      <p className="m-2 rounded-lg bg-prolimal-red-50 px-2 py-1.5 text-[10px] font-semibold text-prolimal-red-700 dark:bg-prolimal-red-900/25 dark:text-prolimal-red-300">
+                        La imagen guardada no es válida (parece una ruta local).
+                        Editá la promoción y subila de nuevo.
+                      </p>
+                    ) : null}
+                    <div className="px-3 py-2">
+                      <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-prolimal-ink-400 dark:text-prolimal-ink-300">
+                        Banner
+                      </p>
+                      <p className="mt-0.5 text-xs font-semibold text-prolimal-ink-700 dark:text-prolimal-sand-100">
+                        {promo.banner_texto || 'Sin texto'}
+                      </p>
+                    </div>
                   </div>
                 )}
               </article>
@@ -728,19 +798,62 @@ export default function AdminPromociones() {
 
               <div className="sm:col-span-2">
                 <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.16em] text-prolimal-ink-400 dark:text-prolimal-ink-300">
-                  URL de imagen del banner
+                  Imagen del banner
                 </label>
+
                 <input
-                  value={form.banner_url}
-                  onChange={(e) => actualizar('banner_url', e.target.value)}
-                  maxLength={500}
-                  aria-invalid={Boolean(errorDe('banner_url'))}
-                  className={claseCampo(
-                    Boolean(errorDe('banner_url')),
-                    'prolimal-input',
-                  )}
-                  placeholder="/uploads/promociones/banner.jpg o https://…"
+                  ref={bannerFileRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  onChange={(e) => void subirBanner(e.target.files?.[0])}
+                  className="hidden"
                 />
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => bannerFileRef.current?.click()}
+                    disabled={subiendoBanner}
+                    className="prolimal-btn-secondary disabled:opacity-60"
+                  >
+                    {subiendoBanner ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <ImagePlus className="h-4 w-4" />
+                    )}
+                    {subiendoBanner
+                      ? 'Subiendo…'
+                      : form.banner_url
+                        ? 'Cambiar imagen'
+                        : 'Subir imagen'}
+                  </button>
+                  {form.banner_url &&
+                    !subiendoBanner &&
+                    urlBannerValida(form.banner_url) && (
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-prolimal-teal-700 dark:text-prolimal-teal-300">
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Imagen cargada
+                      </span>
+                    )}
+                </div>
+
+                {errorBanner && (
+                  <p className="mt-2 rounded-xl border border-prolimal-red-200 bg-prolimal-red-50 px-3 py-2 text-xs font-medium text-prolimal-red-700 dark:border-prolimal-red-700/40 dark:bg-prolimal-red-900/20 dark:text-prolimal-red-300">
+                    {errorBanner}
+                  </p>
+                )}
+
+                {form.banner_url && urlBannerValida(form.banner_url) && (
+                  <img
+                    src={srcBanner(form.banner_url)}
+                    alt="Vista previa del banner"
+                    className="mt-2 h-28 w-full rounded-xl bg-prolimal-sand-100/70 object-contain dark:bg-prolimal-ink-800/60"
+                  />
+                )}
+
+                <p className="mt-2 text-[11px] font-medium text-prolimal-ink-400 dark:text-prolimal-ink-300">
+                  JPG, PNG, WEBP o GIF, hasta 5 MB.
+                </p>
                 <CampoError mensaje={errorDe('banner_url')} />
               </div>
 

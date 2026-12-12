@@ -7,7 +7,7 @@ RUN npm ci
 
 COPY . .
 RUN npm run build
-RUN mkdir -p /app/uploads/productos
+RUN mkdir -p /app/uploads/productos /app/uploads/promociones /app/uploads/configuracion
 
 FROM node:22-alpine AS production
 

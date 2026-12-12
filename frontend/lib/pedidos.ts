@@ -32,6 +32,8 @@ export interface PedidoEditable {
   monto_pagado?: number | null;
   fecha_pago?: string | null;
   referencia_transaccion?: string | null;
+  /** Código aleatorio de pago (QR) del pedido. */
+  codigo_pago?: string | null;
   metodo_pago?: string | null;
   /** Columna `procesado_por` del pedido; null cuando aún no hay vendedor. */
   procesado_por?: number | null;
@@ -69,6 +71,7 @@ export function normalizarPedido(data: unknown): PedidoEditable {
     direccion_entrega: pedido.direccion_entrega ?? null,
     notas: pedido.notas ?? null,
     tipo_pago: pedido.tipo_pago ?? null,
+    codigo_pago: pedido.codigo_pago ?? null,
     procesado_por: pedido.procesado_por ?? null,
     usuario: pedido.usuario ?? null,
     procesador: pedido.procesador ?? null,

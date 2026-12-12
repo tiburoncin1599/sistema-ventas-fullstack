@@ -270,6 +270,7 @@ export class PedidosController {
       mensaje: 'Pedido creado correctamente',
       id: pedido.id,
       pedidoId: pedido.id,
+      codigo_pago: pedido.codigo_pago,
     };
   }
 

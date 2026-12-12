@@ -35,21 +35,26 @@ export default function BannerPromociones() {
   const texto =
     promo.banner_texto?.trim() ||
     `Hasta ${descuento}% de descuento${objetivo ? ` en ${objetivo}` : ''}`;
-  const bannerUrl = promo.banner_url?.trim()
-    ? /^https?:\/\//i.test(promo.banner_url)
-      ? promo.banner_url
-      : `${API_URL}${promo.banner_url}`
-    : '';
+  const bannerGuardado = promo.banner_url?.trim().replace(/^["']+|["']+$/g, '') || '';
+  const bannerUrl =
+    bannerGuardado &&
+    (/^https?:\/\//i.test(bannerGuardado) || bannerGuardado.startsWith('/uploads/'))
+      ? /^https?:\/\//i.test(bannerGuardado)
+        ? bannerGuardado
+        : `${API_URL}${bannerGuardado}`
+      : '';
 
   return (
     <section className="border-b border-prolimal-ink-900/10 bg-prolimal-coral-500/10 px-4 py-5 dark:border-prolimal-sand-100/10 dark:bg-prolimal-coral-900/15 sm:px-6">
       <div className="mx-auto flex max-w-7xl flex-col gap-4 overflow-hidden rounded-[1.75rem] border border-prolimal-coral-500/25 bg-card shadow-[0_24px_60px_-46px_rgba(11,37,32,0.45)] dark:border-prolimal-coral-400/20 dark:bg-card-dark sm:flex-row sm:items-center">
         {bannerUrl && (
-          <img
-            src={bannerUrl}
-            alt={texto}
-            className="h-32 w-full object-cover sm:h-28 sm:w-48 sm:shrink-0"
-          />
+          <div className="flex w-full items-center justify-center bg-prolimal-sand-100/60 p-2 dark:bg-prolimal-ink-800/40 sm:w-72 sm:shrink-0">
+            <img
+              src={bannerUrl}
+              alt={texto}
+              className="max-h-48 w-auto max-w-full rounded-2xl object-contain"
+            />
+          </div>
         )}
         <div className="flex flex-1 flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:px-6">
           <div className="min-w-0">

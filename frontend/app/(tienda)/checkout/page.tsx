@@ -70,12 +70,6 @@ const METODOS_PAGO: Array<{
   },
 ];
 
-const generarReferenciaPago = () =>
-  `TXN-PAGO-${Date.now().toString(36).toUpperCase()}${Math.random()
-    .toString(36)
-    .slice(2, 6)
-    .toUpperCase()}`;
-
 const etiquetaPresentacion = (tipo: string, cantidad = 2) =>
   tipo === 'UNIDAD'
     ? cantidad === 1 ? 'unidad' : 'unidades'
@@ -141,7 +135,7 @@ export default function CheckoutPage() {
   const [metodoPago, setMetodoPago] = useState<MetodoPagoCheckout>('CONTADO');
   const [direccion, setDireccion] = useState('');
   const [gps, setGps] = useState<PuntoGps | null>(null);
-  const [referenciaPago, setReferenciaPago] = useState('');
+  const [codigoPago, setCodigoPago] = useState('');
   const [montoPedido, setMontoPedido] = useState(0);
   const [pagoAprobado, setPagoAprobado] = useState<{
     referencia: string;
@@ -306,7 +300,7 @@ export default function CheckoutPage() {
       if (metodoPago === 'CREDITO') planCuotas.reiniciar();
 
       if (metodoPago === 'PAGO') {
-        setReferenciaPago(generarReferenciaPago());
+        setCodigoPago(String(res.data.codigo_pago ?? '').trim());
         setMontoPedido(monto);
         setEtapa('pago');
       } else {
@@ -366,7 +360,7 @@ export default function CheckoutPage() {
             <PanelPagoSandbox
               pedidoId={pedidoId}
               monto={montoPedido}
-              referencia={referenciaPago}
+              codigoPago={codigoPago}
               onAprobado={onPagoAprobado}
             />
           </div>
@@ -404,7 +398,7 @@ export default function CheckoutPage() {
           {pagoAprobado && (
             <div className="mt-5 rounded-2xl border border-prolimal-teal-500/30 bg-prolimal-teal-50/70 px-4 py-3 dark:bg-prolimal-teal-900/20">
               <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-prolimal-teal-700 dark:text-prolimal-teal-300">
-                Referencia de transacción
+                Código de pago del pedido
               </p>
               <p className="mt-1 break-all font-mono text-sm font-bold text-prolimal-ink-900 dark:text-prolimal-sand-50">
                 {pagoAprobado.referencia}

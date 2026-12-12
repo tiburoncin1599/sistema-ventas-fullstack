@@ -90,12 +90,12 @@ const validarTarjeta = (
 export function PanelPagoSandbox({
   pedidoId,
   monto,
-  referencia,
+  codigoPago,
   onAprobado,
 }: {
   pedidoId: number;
   monto: number;
-  referencia: string;
+  codigoPago: string;
   onAprobado: (resultado: ResultadoPagoSandbox) => void;
 }) {
   const [pestaña, setPestaña] = useState<PestañaSandbox>('QR');
@@ -149,7 +149,7 @@ export function PanelPagoSandbox({
   useEffect(() => {
     if (qrNegocio) return;
     let activo = true;
-    const contenido = `PROLIMAC-PAGO|${referencia}|${montoTexto}|Pedido ${pedidoId}`;
+    const contenido = `PROLIMAC-PAGO|${codigoPago}|${montoTexto}|Pedido ${pedidoId}`;
     void (async () => {
       try {
         const modulo = await import('qrcode');
@@ -172,7 +172,7 @@ export function PanelPagoSandbox({
     return () => {
       activo = false;
     };
-  }, [referencia, montoTexto, pedidoId, qrNegocio]);
+  }, [codigoPago, montoTexto, pedidoId, qrNegocio]);
 
   const actualizarCampo = (campo: keyof FormularioTarjeta, valor: string) => {
     const siguiente = { ...tarjeta, [campo]: valor };
@@ -202,7 +202,7 @@ export function PanelPagoSandbox({
       const res = await api.post(
         `/pedidos/${pedidoId}/confirmar-pago-sandbox`,
         {
-          referencia_transaccion: referencia,
+          referencia_transaccion: codigoPago,
           metodo_pago: pestaña === 'QR' ? 'QR_SIMPLE' : 'TARJETA',
           avanzar_estado: true,
         },
@@ -315,7 +315,7 @@ export function PanelPagoSandbox({
               </p>
             ) : null}
             <p className="mt-2 break-all text-[11px] font-mono text-prolimal-ink-500 dark:text-prolimal-ink-200">
-              Referencia: {referencia}
+              Código de pago: <strong className="text-prolimal-ink-900 dark:text-prolimal-sand-50">{codigoPago || '—'}</strong>
             </p>
           </div>
         ) : (
@@ -417,7 +417,7 @@ export function PanelPagoSandbox({
               </div>
             </div>
             <p className="break-all text-[11px] font-mono text-prolimal-ink-500 dark:text-prolimal-ink-200">
-              Referencia: {referencia}
+              Código de pago: <strong className="text-prolimal-ink-900 dark:text-prolimal-sand-50">{codigoPago || '—'}</strong>
             </p>
           </div>
         )}

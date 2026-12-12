@@ -35,6 +35,7 @@ import {
   type CuotaEntrada,
 } from '../deudas/cuotas.helper';
 import { ConfirmarPagoSandboxDto } from './dto/confirmar-pago-sandbox.dto';
+import { generarCodigoPago, normalizarCodigoPago } from './codigo-pago';
 import { InventarioService } from '../inventario/inventario.service';
 import { InventarioMovimientosService } from '../inventario-movimientos/inventario-movimientos.service';
 import { InventarioMovimiento } from '../inventario-movimientos/inventario-movimiento.entity';
@@ -566,6 +567,23 @@ export class PedidosService {
     return movimientos > 0;
   }
 
+  /** Genera un código de pago aleatorio y garantiza que no esté repetido. */
+  private async generarCodigoPagoUnico(
+    manager: EntityManager,
+  ): Promise<string> {
+    for (let intento = 0; intento < 8; intento += 1) {
+      const codigo = generarCodigoPago();
+      const existente = await manager.findOne(Pedido, {
+        where: { codigo_pago: codigo },
+        select: ['id'],
+      });
+      if (!existente) return codigo;
+    }
+    throw new BadRequestException(
+      'No se pudo generar un código de pago único; intentá nuevamente',
+    );
+  }
+
   async crear(
     usuarioId: number,
     direccion: string | undefined,
@@ -600,6 +618,7 @@ export class PedidosService {
       // Un crédito totalmente cancelado tampoco debe quedar como pendiente.
       const pagadoTotalmente = abono >= total;
       const estadoFinal = pagadoTotalmente ? 'entregado' : 'pendiente';
+      const codigoPago = await this.generarCodigoPagoUnico(manager);
 
       const pedido = manager.create(Pedido, {
         usuario_id: usuarioId,
@@ -611,6 +630,7 @@ export class PedidosService {
         notas: notas || '',
         estado: estadoFinal,
         tipo_pago: tipo ?? 'CONTADO',
+        codigo_pago: codigoPago,
         historial_estados: pagadoTotalmente
           ? this.nuevoHistorial(['confirmado', 'enviado', 'entregado'], auditor)
           : this.nuevoHistorial(['pendiente'], auditor),
@@ -710,6 +730,12 @@ export class PedidosService {
       }
 
       const referencia = dto.referencia_transaccion.trim();
+      const codigoPedido = normalizarCodigoPago(pedido.codigo_pago);
+      if (codigoPedido && referencia !== codigoPedido) {
+        throw new BadRequestException(
+          'El código de pago no coincide con el de este pedido',
+        );
+      }
       const pagadoAnterior = Number(pedido.monto_pagado ?? 0) || 0;
       const detalles = await this.findDetallesConManager(manager, pedidoId);
       const total = this.totalDesdeDetalles(detalles);

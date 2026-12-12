@@ -1,4 +1,4 @@
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
   IsDateString,
@@ -7,6 +7,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -54,8 +55,17 @@ export class CrearPromocionDto {
 
   @IsOptional()
   @Type(() => String)
+  @Transform(({ value }) =>
+    typeof value === 'string'
+      ? value.trim().replace(/^["']+|["']+$/g, '')
+      : value,
+  )
   @IsString()
   @MaxLength(500, { message: 'La URL del banner no puede superar los 500 caracteres' })
+  @Matches(/^$|^(https?:\/\/|\/uploads\/)/i, {
+    message:
+      'La imagen del banner debe subirse desde el formulario o ser una URL http(s) o /uploads/…',
+  })
   banner_url?: string;
 
   @IsOptional()
