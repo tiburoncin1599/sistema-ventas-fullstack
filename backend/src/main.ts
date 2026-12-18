@@ -7,6 +7,8 @@ import { AppModule } from './app.module';
 import { AuditInterceptor } from './audit/audit.interceptor';
 import { AuditService } from './audit/audit.service';
 import { join } from 'path';
+import * as dns from 'dns';
+import * as net from 'net';
 import cookieParser from 'cookie-parser';
 import { DataSource } from 'typeorm';
 
@@ -39,6 +41,12 @@ async function medirConexionBD() {
 }
 
 async function bootstrap() {
+  // Neon publica registros AAAA, pero la red bridge de Docker no tiene ruta
+  // IPv6: Node elegía el AAAA y la conexión a PostgreSQL expiraba (ETIMEDOUT).
+  // Forzar IPv4 resuelve el hostname y deja la negociación TLS a `pg`.
+  dns.setDefaultResultOrder('ipv4first');
+  net.setDefaultAutoSelectFamily(false);
+
   const medir = STARTUP_TIMING;
   const t0 = Date.now();
   const paso = (etiqueta: string, desde = t0) => {

@@ -12,6 +12,9 @@ import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service';
 import { RegistroDto } from './dto/registro.dto';
 import { LoginDto } from './dto/login.dto';
+import { SolicitarResetDto } from './dto/solicitar-reset.dto';
+import { ValidarResetTokenDto } from './dto/validar-reset-token.dto';
+import { RestablecerPasswordDto } from './dto/restablecer-password.dto';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { Request, Response } from 'express';
 
@@ -77,6 +80,28 @@ export class AuthController {
   async login(@Body() body: LoginDto, @Res({ passthrough: true }) res: Response) {
     const result = await this.authService.login(body.email, body.password);
     return this.entregarSesion(res, result);
+  }
+
+  @Post('forgot-password')
+  @Throttle({ short: { limit: 3, ttl: 60000 } })
+  async forgotPassword(@Body() body: SolicitarResetDto, @Req() req: Request) {
+    return this.authService.solicitarReset(
+      body.email,
+      req.ip,
+      req.get('user-agent'),
+    );
+  }
+
+  @Post('validar-reset-token')
+  @Throttle({ short: { limit: 10, ttl: 60000 } })
+  async validarResetToken(@Body() body: ValidarResetTokenDto) {
+    return { valido: await this.authService.validarToken(body.token) };
+  }
+
+  @Post('reset-password')
+  @Throttle({ short: { limit: 5, ttl: 60000 } })
+  async resetPassword(@Body() body: RestablecerPasswordDto) {
+    return this.authService.restablecerPassword(body.token, body.password);
   }
 
   @Post('refresh')

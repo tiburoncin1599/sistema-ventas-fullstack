@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import { api } from '@/lib/api';
+import { esRol, normalizarRol } from '@/lib/roles';
 import { formatCurrency } from '@/lib/utils';
 import GraficoBarras from '@/components/charts/GraficoBarras';
 import { ClipboardList, TrendingUp, Users } from 'lucide-react';
@@ -29,8 +30,31 @@ interface VentaPersonal {
   pedidos: PedidoVenta[];
 }
 
+interface OpcionVendedor {
+  id: number;
+  nombre: string;
+}
+
+function leerUsuarioLocal(): OpcionVendedor & { rol?: string } | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem('usuario');
+    const u = raw ? (JSON.parse(raw) as { id?: number; nombre?: string; rol?: string }) : null;
+    if (!u || !u.id) return null;
+    return {
+      id: Number(u.id),
+      nombre: String(u.nombre || ''),
+      rol: normalizarRol(u.rol, undefined),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export default function AdminVentas() {
   const [ventas, setVentas] = useState<VentaPersonal[]>([]);
+  const [vendedores, setVendedores] = useState<OpcionVendedor[]>([]);
+  const [usuarioLocal] = useState(leerUsuarioLocal);
   const [cargando, setCargando] = useState(true);
   const [sel, setSel] = useState<VentaPersonal | null>(null);
   const [desde, setDesde] = useState('');
@@ -54,9 +78,45 @@ export default function AdminVentas() {
     cargar(); // eslint-disable-line react-hooks/set-state-in-effect
   }, [cargar]);
 
+  useEffect(() => {
+    // El listado completo de vendedores no depende de las fechas ni de que
+    // tengan pedidos: `/usuarios/vendedores` es de admin/inventario.
+    if (esRol(usuarioLocal?.rol, 'admin', 'inventario')) {
+      let activo = true;
+      api.get<OpcionVendedor[]>('/usuarios/vendedores')
+        .then(res => {
+          if (activo) setVendedores(res.data || []);
+        })
+        .catch(() => {
+          if (activo) setVendedores([]);
+        });
+      return () => { activo = false; };
+    }
+    // VENTAS sólo puede consultar su propio historial.
+    if (esRol(usuarioLocal?.rol, 'ventas') && usuarioLocal) {
+      setVendedores([{ id: usuarioLocal.id, nombre: usuarioLocal.nombre }]); // eslint-disable-line react-hooks/set-state-in-effect
+    }
+  }, [usuarioLocal]);
+
   const visibles = filtroVendedor
     ? ventas.filter(v => v.usuario_id === Number(filtroVendedor))
     : ventas;
+
+  const opcionesVendedor = useMemo(() => {
+    const porId = new Map<number, string>();
+    for (const v of vendedores) {
+      if (v.id) porId.set(v.id, v.nombre);
+    }
+    // Conserva también a quienes tengan ventas en el período aunque ya no
+    // estén en el listado activo, para no perder el filtro de una grafica.
+    for (const v of ventas) {
+      if (v.usuario_id && !porId.has(v.usuario_id)) {
+        porId.set(v.usuario_id, v.usuario_nombre);
+      }
+    }
+    return Array.from(porId, ([id, nombre]) => ({ id, nombre }))
+      .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+  }, [vendedores, ventas]);
 
   const totalGeneral = visibles.reduce((s, v) => s + v.total_vendido, 0);
 
@@ -70,7 +130,7 @@ export default function AdminVentas() {
       }));
     }
     const mapa = new Map<string, { valor: number; pedidos: number }>();
-    for (const v of ventas) {
+    for (const v of visibles) {
       for (const p of v.pedidos) {
         const f = String(p.fecha || '').slice(0, 10);
         if (!f) continue;
@@ -115,8 +175,8 @@ export default function AdminVentas() {
             <select value={filtroVendedor} onChange={e => cambiarVendedor(e.target.value)}
               className="prolimal-input">
               <option value="">Todos</option>
-              {ventas.map(v => (
-                <option key={v.usuario_id} value={v.usuario_id}>{v.usuario_nombre}</option>
+              {opcionesVendedor.map(v => (
+                <option key={v.id} value={v.id}>{v.nombre}</option>
               ))}
             </select>
           </div>
@@ -211,6 +271,12 @@ export default function AdminVentas() {
               {ventas.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="py-12 text-center text-sm font-medium text-prolimal-ink-400 dark:text-prolimal-ink-300">Sin datos de ventas</td>
+                </tr>
+              ) : visibles.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-12 text-center text-sm font-medium text-prolimal-ink-400 dark:text-prolimal-ink-300">
+                    Sin ventas de este vendedor en el período seleccionado
+                  </td>
                 </tr>
               ) : visibles.map(v => (
                 <tr key={v.usuario_id} className="border-b border-prolimal-ink-900/5 last:border-0 dark:border-prolimal-sand-100/5">

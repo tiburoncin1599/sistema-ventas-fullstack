@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/api';
+import { esRol, normalizarRol } from '@/lib/roles';
 import { useValidacionFormulario } from '@/lib/hooks/use-validacion-formulario';
 import {
   requerido,
@@ -77,6 +78,17 @@ export default function AdminUsuariosPage() {
   const [error, setError] = useState('');
   const [busqueda, setBusqueda] = useState('');
   const [filtroRol, setFiltroRol] = useState('');
+  // `undefined` = sesión aún no leída: en ese caso se intenta la carga y el
+  // backend decide. Para un rol conocido no se pide un endpoint prohibido.
+  const [rolActual] = useState(() =>
+    typeof window !== 'undefined'
+      ? normalizarRol(
+          (JSON.parse(localStorage.getItem('usuario') || 'null') as { rol?: string } | null)?.rol,
+          undefined,
+        )
+      : undefined,
+  );
+  const puedeGestionar = rolActual === undefined || esRol(rolActual, 'admin');
 
   const validarUsuario = useCallback(
     (valores: UsuarioForm): ErroresFormulario<UsuarioForm> => {
@@ -135,6 +147,10 @@ export default function AdminUsuariosPage() {
   };
 
   const cargar = async () => {
+    if (!puedeGestionar) {
+      setCargando(false);
+      return;
+    }
     try {
       const res = await api.get('/usuarios');
       setUsuarios(res.data);
@@ -240,6 +256,20 @@ export default function AdminUsuariosPage() {
       cargar();
     } catch { setError('Error al eliminar usuario'); }
   };
+
+  if (!puedeGestionar) {
+    return (
+      <div className="prolimal-surface px-6 py-20 text-center">
+        <p className="prolimal-eyebrow">Acceso restringido</p>
+        <h2 className="prolimal-display mt-2 text-2xl text-prolimal-ink-900 dark:text-prolimal-sand-50">
+          Sólo un administrador puede gestionar usuarios
+        </h2>
+        <a href="/admin" className="prolimal-btn-primary mt-6 inline-flex">
+          Volver al panel
+        </a>
+      </div>
+    );
+  }
 
   if (cargando) {
     return (

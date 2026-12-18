@@ -23,7 +23,7 @@ const ESTADOS = ['pendiente', 'confirmado', 'enviado', 'entregado', 'cancelado']
 
 const TRANSICIONES: Record<string, string[]> = {
   pendiente: ['confirmado', 'cancelado'],
-  confirmado: ['enviado', 'cancelado'],
+  confirmado: ['enviado', 'entregado', 'cancelado'],
   enviado: ['entregado', 'cancelado'],
   entregado: [],
   cancelado: [],

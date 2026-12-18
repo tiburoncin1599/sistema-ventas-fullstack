@@ -452,6 +452,17 @@ function AuthContent() {
                 <CampoError mensaje={errorPassword} id="auth-password-error" />
               </div>
 
+              {modo === 'login' && (
+                <div className="text-right">
+                  <Link
+                    href="/auth/recuperar"
+                    className="text-xs font-semibold text-prolimal-teal-700 hover:underline dark:text-prolimal-teal-300"
+                  >
+                    ¿Olvidaste tu contraseña?
+                  </Link>
+                </div>
+              )}
+
               <button
                 type="submit"
                 disabled={cargando}

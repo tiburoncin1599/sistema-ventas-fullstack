@@ -10,11 +10,14 @@ import { JwtStrategy } from './jwt.strategy';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { RolesGuard } from './roles.guard';
 import { RefreshToken } from './refresh-token.entity';
+import { PasswordResetToken } from './password-reset.entity';
+import { CorreoModule } from '../correo/correo.module';
 
 @Global()
 @Module({
   imports: [
     UsuariosModule,
+    CorreoModule,
     PassportModule.register({ defaultStrategy: 'jwt' }),
     JwtModule.registerAsync({
       imports: [ConfigModule],
@@ -24,7 +27,7 @@ import { RefreshToken } from './refresh-token.entity';
         signOptions: { expiresIn: '7d' },
       }),
     }),
-    TypeOrmModule.forFeature([RefreshToken]),
+    TypeOrmModule.forFeature([RefreshToken, PasswordResetToken]),
   ],
   controllers: [AuthController],
   providers: [AuthService, JwtStrategy, JwtAuthGuard, RolesGuard],

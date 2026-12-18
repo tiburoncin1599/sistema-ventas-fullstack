@@ -8,7 +8,16 @@ export const API_URL = (process.env.NEXT_PUBLIC_API_URL || '/api').replace(/\/+$
 
 // Endpoints que NO deben pasar por el interceptor de 401:
 // un login/registro fallido devuelve 401 y ahí no hay sesión que refrescar
-const RUTAS_SIN_REFRESH = ['/auth/login', '/auth/registro', '/auth/refresh', '/auth/google'];
+const RUTAS_SIN_REFRESH = [
+  '/auth/login',
+  '/auth/registro',
+  '/auth/refresh',
+  '/auth/google',
+  // La recuperación es pública: un 401 aquí no debe provocar un refresh ni una redirección.
+  '/auth/forgot-password',
+  '/auth/validar-reset-token',
+  '/auth/reset-password',
+];
 
 export const api = axios.create({
   baseURL: API_URL,

@@ -31,10 +31,12 @@ export default function RendimientoPersonalPage() {
   const [cargando, setCargando] = useState(false);
 
   useEffect(() => {
+    let rol: string | undefined;
     try {
       const u = JSON.parse(localStorage.getItem('usuario') || 'null');
       if (u) {
         const datos = { ...u, rol: normalizarRol(u.rol) };
+        rol = datos.rol;
         setUsuario(datos); // eslint-disable-line react-hooks/set-state-in-effect
         if (esRol(datos.rol, 'ventas')) {
           setSeleccionado(String(datos.id));
@@ -42,13 +44,24 @@ export default function RendimientoPersonalPage() {
       } else {
         setUsuario(null); // eslint-disable-line react-hooks/set-state-in-effect
       }
-    } catch {}
-    api.get('/usuarios')
-      .then((res) => {
-        const personal = ((res.data || []) as Vendedor[]).filter((u) => esRol(u.rol, 'ventas'));
-        setVendedores(personal);
-      })
-      .catch(() => {});
+    } catch {
+      setUsuario(null); // eslint-disable-line react-hooks/set-state-in-effect
+    }
+
+    // `/usuarios` es exclusivo de admin. INVENTARIO ya tiene
+    // `/usuarios/vendedores` y VENTAS sólo consulta sus propios datos.
+    if (esRol(rol, 'admin')) {
+      api.get('/usuarios')
+        .then((res) => {
+          const personal = ((res.data || []) as Vendedor[]).filter((u) => esRol(u.rol, 'ventas'));
+          setVendedores(personal);
+        })
+        .catch(() => setVendedores([]));
+    } else if (esRol(rol, 'inventario')) {
+      api.get('/usuarios/vendedores')
+        .then((res) => setVendedores((res.data || []) as Vendedor[]))
+        .catch(() => setVendedores([]));
+    }
   }, []);
 
   const esVendedor = esRol(usuario?.rol, 'ventas');

@@ -183,6 +183,15 @@ export default function VentasLoginPage() {
               <CampoError mensaje={errorPassword} id="ventas-password-error" />
             </div>
 
+            <div className="text-right">
+              <Link
+                href="/auth/recuperar"
+                className="text-xs font-semibold text-prolimal-teal-700 hover:underline dark:text-prolimal-teal-300"
+              >
+                ¿Olvidaste tu contraseña?
+              </Link>
+            </div>
+
             <button type="submit" disabled={cargando} className="prolimal-btn-primary w-full">
               {cargando ? 'Verificando...' : 'Ingresar'}
             </button>

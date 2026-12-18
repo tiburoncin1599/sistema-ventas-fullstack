@@ -909,7 +909,7 @@ export class PedidosService {
 
   private readonly transiciones: Record<string, string[]> = {
     pendiente: ['confirmado', 'cancelado'],
-    confirmado: ['enviado', 'cancelado'],
+    confirmado: ['enviado', 'entregado', 'cancelado'],
     enviado: ['entregado', 'cancelado'],
     entregado: [],
     cancelado: [],

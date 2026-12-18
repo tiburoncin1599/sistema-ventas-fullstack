@@ -258,14 +258,19 @@ export default function AdminDeudas() {
       setAbonos([]);
       setResumenAbonos({ cantidad: 0, total: 0, por_metodo: [] });
     }
-    try {
-      const u = await api.get('/usuarios');
-      setUsuarios(u.data.filter((usr: Usuario) => usr.rol === 'admin' || usr.rol === 'ventas' || usr.rol === 'inventario'));
-    } catch {} // solo admin puede listar usuarios
-    try {
-      const v = await api.get('/usuarios/vendedores');
-      setVendedores(v.data || []);
-    } catch {}
+    // Sólo admin puede listar usuarios; inventario/ventas no deben pedirlo.
+    if (puedeEditar) {
+      try {
+        const u = await api.get('/usuarios');
+        setUsuarios(u.data.filter((usr: Usuario) => usr.rol === 'admin' || usr.rol === 'ventas' || usr.rol === 'inventario'));
+      } catch {}
+    }
+    if (esRol(rolActual, 'admin', 'inventario')) {
+      try {
+        const v = await api.get('/usuarios/vendedores');
+        setVendedores(v.data || []);
+      } catch {}
+    }
   };
 
   useEffect(() => {

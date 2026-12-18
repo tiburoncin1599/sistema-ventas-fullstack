@@ -1,24 +1,32 @@
 import {
   Injectable,
+  Logger,
   UnauthorizedException,
   BadRequestException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { IsNull, MoreThan, Repository } from 'typeorm';
 import { UsuariosService } from '../usuarios/usuarios.service';
 import { RefreshToken } from './refresh-token.entity';
+import { PasswordResetToken } from './password-reset.entity';
+import { CorreoService } from '../correo/correo.service';
 import { ROLES, normalizarRol } from './roles.constant';
 import * as bcrypt from 'bcryptjs';
 import * as crypto from 'crypto';
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     private usuariosService: UsuariosService,
     private jwtService: JwtService,
     @InjectRepository(RefreshToken)
     private refreshTokenRepo: Repository<RefreshToken>,
+    @InjectRepository(PasswordResetToken)
+    private passwordResetRepo: Repository<PasswordResetToken>,
+    private correoService: CorreoService,
   ) {}
 
   private generarAccessToken(usuario: { id: number; rol: string }): string {
@@ -185,5 +193,121 @@ export class AuthService {
       { revocado: true },
     );
     return { message: 'Sesión cerrada correctamente' };
+  }
+
+  private hashToken(token: string): string {
+    return crypto.createHash('sha256').update(token).digest('hex');
+  }
+
+  private minutosExpiracionToken(): number {
+    const configurado = Number(process.env.RESET_TOKEN_TTL_MINUTES || 30);
+    return Number.isFinite(configurado) && configurado > 0
+      ? Math.min(configurado, 1440)
+      : 30;
+  }
+
+  /**
+   * Solicitud de recuperación. Responde siempre lo mismo para no revelar qué
+   * correos están registrados. Sirve para admin, ventas, inventario y clientes
+   * porque todos están en `usuarios` y comparten un email único.
+   */
+  async solicitarReset(email: string, ip?: string, userAgent?: string) {
+    const mensaje =
+      'Si el correo está registrado, enviamos un enlace para restablecer la contraseña. Revisá tu bandeja de entrada.';
+    const correo = email.trim().toLowerCase();
+    const usuario = await this.usuariosService.findByEmail(correo);
+
+    if (!usuario || !usuario.activo) return { message: mensaje };
+
+    // Un solo enlace vigente por usuario.
+    await this.passwordResetRepo.delete({
+      usuario_id: usuario.id,
+      usado_en: IsNull(),
+    });
+
+    const token = crypto.randomBytes(32).toString('hex');
+    const expiresAt = new Date(
+      Date.now() + this.minutosExpiracionToken() * 60 * 1000,
+    );
+
+    await this.passwordResetRepo.save({
+      usuario_id: usuario.id,
+      token_hash: this.hashToken(token),
+      expires_at: expiresAt,
+      ip: ip?.slice(0, 45) || null,
+      user_agent: userAgent?.slice(0, 500) || null,
+    });
+
+    const frontendUrl = (process.env.FRONTEND_URL || 'http://localhost:3000').replace(
+      /\/+$/,
+      '',
+    );
+    const enlace = `${frontendUrl}/auth/restablecer?token=${encodeURIComponent(token)}`;
+
+    try {
+      await this.correoService.enviarResetPassword({
+        email: usuario.email,
+        nombre: usuario.nombre,
+        enlace,
+      });
+    } catch (err) {
+      // No filtramos al cliente si el correo falló: eso permitiría enumerar usuarios.
+      this.logger.error(
+        `No se pudo enviar el correo de recuperación al usuario ${usuario.id}`,
+        err instanceof Error ? err.stack : String(err),
+      );
+    }
+
+    return { message: mensaje };
+  }
+
+  /** Comprueba que el enlace exista, no esté usado y no haya vencido. */
+  async validarToken(token: string): Promise<boolean> {
+    if (!token || token.length > 200) return false;
+
+    const registro = await this.passwordResetRepo.findOne({
+      where: {
+        token_hash: this.hashToken(token),
+        usado_en: IsNull(),
+        expires_at: MoreThan(new Date()),
+      },
+    });
+    return Boolean(registro);
+  }
+
+  async restablecerPassword(token: string, password: string) {
+    const mensajeError =
+      'El enlace de recuperación no es válido o expiró. Solicitá uno nuevo.';
+    if (!token || token.length > 200) {
+      throw new BadRequestException(mensajeError);
+    }
+
+    const registro = await this.passwordResetRepo.findOne({
+      where: { token_hash: this.hashToken(token), usado_en: IsNull() },
+    });
+    if (!registro || registro.expires_at.getTime() <= Date.now()) {
+      throw new BadRequestException(mensajeError);
+    }
+
+    const hash = await bcrypt.hash(password, 10);
+
+    // Reclamo atómico: dos usos concurrentes del mismo enlace no pueden
+    // sobrescribir la contraseña dos veces.
+    const reclamo = await this.passwordResetRepo.update(
+      { id: registro.id, usado_en: IsNull() },
+      { usado_en: new Date() },
+    );
+    if (!reclamo.affected) throw new BadRequestException(mensajeError);
+
+    await this.usuariosService.actualizar(registro.usuario_id, {
+      password_hash: hash,
+    });
+    // Cierra sesiones anteriores: se conservan los tokens de acceso ya
+    // emitidos hasta su expiración, pero no se pueden renovar.
+    await this.logout(registro.usuario_id);
+
+    return {
+      message: 'Contraseña actualizada. Ya podés iniciar sesión con la nueva contraseña.',
+    };
   }
 }
