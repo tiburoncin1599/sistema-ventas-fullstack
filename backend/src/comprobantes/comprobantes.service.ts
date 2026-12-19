@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+﻿import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { existsSync } from 'fs';
@@ -44,6 +44,7 @@ interface DatosComprobante {
   pagado: number;
   saldo: number;
   referenciaPago?: string | null;
+  codigoPago?: string | null;
   moneda: string;
   configuracion: Configuracion;
 }
@@ -133,6 +134,7 @@ export class ComprobantesService {
       pagado,
       saldo,
       referenciaPago: pedido.referencia_transaccion,
+      codigoPago: pedido.codigo_pago,
       moneda: configuracion.moneda_simbolo || configuracion.moneda || 'Bs',
       configuracion,
     };
@@ -320,8 +322,18 @@ export class ComprobantesService {
         fila('TOTAL GENERAL:', money(datos.total), true);
         fila('Monto pagado:', money(datos.pagado));
         if (datos.saldo > 0) fila('Saldo pendiente:', money(datos.saldo), true);
-        if (datos.referenciaPago) {
+        if (datos.codigoPago) {
           doc.moveDown(0.3);
+          doc.font('Helvetica-Bold').fontSize(9).fillColor(verde)
+            .text(
+              `Código de pago: ${datos.codigoPago}`,
+              40,
+              doc.y,
+              { width: 515, align: 'right' },
+            );
+        }
+        if (datos.referenciaPago) {
+          doc.moveDown(0.2);
           doc.font('Helvetica').fontSize(9).fillColor(gris)
             .text(
               `Referencia TXN: ${datos.referenciaPago}`,

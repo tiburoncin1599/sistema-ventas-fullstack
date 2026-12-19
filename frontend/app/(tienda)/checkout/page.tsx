@@ -295,12 +295,13 @@ export default function CheckoutPage() {
         })),
       });
       const id = res.data.pedidoId ?? res.data.id;
+      const codigo = (res.data.codigo_pago as string | undefined) || '';
       setPedidoId(id);
+      setCodigoPago(codigo);
       vaciar();
       if (metodoPago === 'CREDITO') planCuotas.reiniciar();
 
       if (metodoPago === 'PAGO') {
-        setCodigoPago(String(res.data.codigo_pago ?? '').trim());
         setMontoPedido(monto);
         setEtapa('pago');
       } else {
@@ -395,17 +396,19 @@ export default function CheckoutPage() {
               : ' En breve el personal de inventario se comunicará con vos.'}
           </p>
 
-          {pagoAprobado && (
+          {(codigoPago || pagoAprobado) && (
             <div className="mt-5 rounded-2xl border border-prolimal-teal-500/30 bg-prolimal-teal-50/70 px-4 py-3 dark:bg-prolimal-teal-900/20">
               <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-prolimal-teal-700 dark:text-prolimal-teal-300">
                 Código de pago del pedido
               </p>
               <p className="mt-1 break-all font-mono text-sm font-bold text-prolimal-ink-900 dark:text-prolimal-sand-50">
-                {pagoAprobado.referencia}
+                {codigoPago || pagoAprobado?.referencia}
               </p>
-              <p className="mt-2 text-[11px] font-semibold text-prolimal-ink-500 dark:text-prolimal-ink-200">
-                Entorno de Prueba · sin cobro real
-              </p>
+              {pagoAprobado && (
+                <p className="mt-2 text-[11px] font-semibold text-prolimal-ink-500 dark:text-prolimal-ink-200">
+                  Entorno de Prueba — sin cobro real
+                </p>
+              )}
             </div>
           )}
 
@@ -635,3 +638,4 @@ export default function CheckoutPage() {
     </main>
   );
 }
+

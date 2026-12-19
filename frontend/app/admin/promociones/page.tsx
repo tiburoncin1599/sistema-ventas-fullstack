@@ -543,7 +543,7 @@ export default function AdminPromociones() {
                       <img
                         src={srcBanner(promo.banner_url)}
                         alt={promo.banner_texto || promo.nombre}
-                        className="h-24 w-full bg-prolimal-sand-100/70 object-contain dark:bg-prolimal-ink-800/60"
+                        className="h-40 w-full bg-prolimal-sand-100/70 object-contain dark:bg-prolimal-ink-800/60"
                       />
                     ) : promo.banner_url ? (
                       <p className="m-2 rounded-lg bg-prolimal-red-50 px-2 py-1.5 text-[10px] font-semibold text-prolimal-red-700 dark:bg-prolimal-red-900/25 dark:text-prolimal-red-300">
@@ -847,7 +847,7 @@ export default function AdminPromociones() {
                   <img
                     src={srcBanner(form.banner_url)}
                     alt="Vista previa del banner"
-                    className="mt-2 h-28 w-full rounded-xl bg-prolimal-sand-100/70 object-contain dark:bg-prolimal-ink-800/60"
+                    className="mt-2 h-40 w-full rounded-xl bg-prolimal-sand-100/70 object-contain dark:bg-prolimal-ink-800/60"
                   />
                 )}
 
